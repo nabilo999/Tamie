@@ -78,6 +78,19 @@ function App() {
     )
   }, [])
 
+  const handleReturnEventToPhysics = useCallback(
+    (event: ScheduledEvent, clientX: number, clientY: number) => {
+      const blockId = physics.spawnBlockAtClientPoint(event, clientX, clientY)
+
+      if (!blockId) {
+        return
+      }
+
+      setScheduledEvents((current) => current.filter((scheduledEvent) => scheduledEvent.id !== event.id))
+    },
+    [physics],
+  )
+
   return (
     <main className="h-screen w-screen overflow-auto bg-[#fff0e4] text-planner-ink lg:overflow-hidden">
       <div className="flex min-h-full flex-col gap-4 p-3 lg:relative lg:block lg:h-full lg:p-0">
@@ -86,6 +99,7 @@ function App() {
             events={scheduledEvents}
             scheduleGridRef={scheduleGridRef}
             onMoveEvent={handleMoveScheduledEvent}
+            onReturnEventToPhysics={handleReturnEventToPhysics}
           />
         </div>
         <div className="min-h-[250px] lg:absolute lg:right-0 lg:top-0 lg:z-30 lg:h-[32%] lg:min-h-0 lg:w-[31.1%]">

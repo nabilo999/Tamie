@@ -22,6 +22,7 @@ type WeeklyScheduleProps = {
   events: ScheduledEvent[]
   scheduleGridRef: RefObject<HTMLDivElement | null>
   onMoveEvent: (eventId: string, snap: ScheduleSnap) => void
+  onReturnEventToPhysics: (event: ScheduledEvent, clientX: number, clientY: number) => void
 }
 
 type ScheduledDragMode = 'dragging' | 'snapping'
@@ -107,6 +108,7 @@ export function WeeklySchedule({
   events,
   scheduleGridRef,
   onMoveEvent,
+  onReturnEventToPhysics,
 }: WeeklyScheduleProps) {
   const [dragState, setDragState] = useState<ScheduledDragState | null>(null)
   const dragStateRef = useRef<ScheduledDragState | null>(null)
@@ -166,6 +168,7 @@ export function WeeklySchedule({
       )
 
       if (!snap) {
+        onReturnEventToPhysics(activeDrag.event, event.clientX, event.clientY)
         setDragState(null)
         return
       }
@@ -198,7 +201,7 @@ export function WeeklySchedule({
       window.removeEventListener('pointermove', handlePointerMove)
       window.removeEventListener('pointerup', handlePointerUp)
     }
-  }, [isDragging, onMoveEvent, scheduleGridRef])
+  }, [isDragging, onMoveEvent, onReturnEventToPhysics, scheduleGridRef])
 
   const handleEventPointerDown = useCallback(
     (event: ScheduledEvent, pointerEvent: PointerEvent<HTMLButtonElement>) => {

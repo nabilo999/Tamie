@@ -66,6 +66,7 @@ export type MatterWorldControls = {
   blocks: PhysicsTask[]
   layout: FactoryLayout
   spawnBlock: (draft: TaskDraft) => string | null
+  spawnBlockAtClientPoint: (draft: TaskDraft & { id?: string }, clientX: number, clientY: number) => string | null
   startDrag: (id: string) => void
   moveDrag: (id: string, clientX: number, clientY: number) => void
   releaseToPhysics: (id: string, clientX: number, clientY: number) => void
@@ -284,6 +285,51 @@ export const useMatterWorld = (
     return id
   }, [])
 
+  const spawnBlockAtClientPoint = useCallback(
+    (draft: TaskDraft & { id?: string }, clientX: number, clientY: number) => {
+      const engine = engineRef.current
+      const activeLayout = layoutRef.current
+      const point = getClientPointInFactory(clientX, clientY)
+
+      if (!engine || !point || activeLayout.width <= 0 || activeLayout.height <= 0) {
+        return null
+      }
+
+      const id = draft.id ?? createId()
+      const x = clamp(point.x, TASK_WIDTH / 2 + 8, activeLayout.width - TASK_WIDTH / 2 - 8)
+      const y = clamp(point.y, TASK_HEIGHT / 2 + 8, activeLayout.height - TASK_HEIGHT / 2 - 8)
+      const body = Matter.Bodies.rectangle(x, y, TASK_WIDTH, TASK_HEIGHT, {
+        friction: 0.72,
+        frictionAir: 0.025,
+        restitution: 0.18,
+        density: 0.004,
+        label: id,
+        chamfer: { radius: 14 },
+      })
+
+      Matter.Body.setVelocity(body, {
+        x: (Math.random() - 0.5) * 2,
+        y: -0.4,
+      })
+      Matter.Body.setAngularVelocity(body, (Math.random() - 0.5) * 0.06)
+
+      metadataRef.current.set(id, {
+        id,
+        activityName: draft.activityName,
+        color: draft.color,
+        durationMinutes: draft.durationMinutes,
+        durationLabel: draft.durationLabel,
+        width: TASK_WIDTH,
+        height: TASK_HEIGHT,
+      })
+      bodiesRef.current.set(id, body)
+      Matter.Composite.add(engine.world, body)
+
+      return id
+    },
+    [getClientPointInFactory],
+  )
+
   const startDrag = useCallback((id: string) => {
     const body = bodiesRef.current.get(id)
 
@@ -354,11 +400,21 @@ export const useMatterWorld = (
       blocks,
       layout,
       spawnBlock,
+      spawnBlockAtClientPoint,
       startDrag,
       moveDrag,
       releaseToPhysics,
       removeBlock,
     }),
-    [blocks, layout, moveDrag, releaseToPhysics, removeBlock, spawnBlock, startDrag],
+    [
+      blocks,
+      layout,
+      moveDrag,
+      releaseToPhysics,
+      removeBlock,
+      spawnBlock,
+      spawnBlockAtClientPoint,
+      startDrag,
+    ],
   )
 }
