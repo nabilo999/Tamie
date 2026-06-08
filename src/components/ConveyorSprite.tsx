@@ -17,7 +17,6 @@ export function ConveyorSprite({ rect }: ConveyorSpriteProps) {
       aria-hidden="true"
     >
       {/* TODO: Replace with conveyor sprite-like sheet animation */}
-      <div className="absolute left-[6%] top-[58%] h-[84%] w-[80%] rounded-b-md bg-[#d0c5b2] shadow-[0_16px_20px_rgba(119,91,67,0.18)]" />
       <div className="absolute inset-x-0 top-0 h-full rounded-full bg-[#7e8882] shadow-[0_12px_20px_rgba(78,70,61,0.22)]">
         <div className="absolute inset-[8px] overflow-hidden rounded-full bg-[#39474a]">
           <div className="conveyor-stripes h-full w-full" />

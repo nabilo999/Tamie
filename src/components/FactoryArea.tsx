@@ -10,7 +10,7 @@ type FactoryAreaProps = {
   scheduleGridRef: RefObject<HTMLDivElement | null>
   physics: MatterWorldControls
   machineActive: boolean
-  onScheduleBlock: (block: PhysicsTask, snap: ScheduleSnap) => void
+  onScheduleBlock: (block: PhysicsTask, snap: ScheduleSnap) => boolean
 }
 
 export function FactoryArea({

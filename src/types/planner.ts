@@ -41,6 +41,11 @@ export type ScheduledEvent = TaskDraft & {
   startMinute: number
 }
 
+export type PlannerSettings = {
+  showTimeOnBlock: boolean
+  allowOverlap: boolean
+}
+
 export type FactoryRect = {
   left: number
   top: number

@@ -27,7 +27,7 @@ type UseDragAndSnapOptions = {
   moveDrag: (id: string, clientX: number, clientY: number) => void
   releaseToPhysics: (id: string, clientX: number, clientY: number) => void
   removeBlock: (id: string) => void
-  onScheduleBlock: (block: PhysicsTask, snap: ScheduleSnap) => void
+  onScheduleBlock: (block: PhysicsTask, snap: ScheduleSnap) => boolean
 }
 
 const getScheduleSnap = (
@@ -114,14 +114,19 @@ export const useDragAndSnap = ({
   )
 
   const completeSnap = useCallback(
-    (snap: ScheduleSnap) => {
+    (snap: ScheduleSnap, clientX: number, clientY: number) => {
       const activeBlock = blockRef.current
+      const wasScheduled = onScheduleBlock(activeBlock, snap)
 
-      removeBlock(activeBlock.id)
-      onScheduleBlock(activeBlock, snap)
+      if (wasScheduled) {
+        removeBlock(activeBlock.id)
+      } else {
+        releaseToPhysics(activeBlock.id, clientX, clientY)
+      }
+
       setVisual(null)
     },
-    [onScheduleBlock, removeBlock],
+    [onScheduleBlock, releaseToPhysics, removeBlock],
   )
 
   useEffect(() => {
@@ -188,7 +193,10 @@ export const useDragAndSnap = ({
         })
       })
 
-      snapTimerRef.current = window.setTimeout(() => completeSnap(snap), 280)
+      snapTimerRef.current = window.setTimeout(
+        () => completeSnap(snap, event.clientX, event.clientY),
+        280,
+      )
     }
 
     window.addEventListener('pointermove', handlePointerMove)

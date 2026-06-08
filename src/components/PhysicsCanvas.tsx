@@ -10,7 +10,7 @@ type PhysicsCanvasProps = {
     MatterWorldControls,
     'startDrag' | 'moveDrag' | 'releaseToPhysics' | 'removeBlock'
   >
-  onScheduleBlock: (block: PhysicsTask, snap: ScheduleSnap) => void
+  onScheduleBlock: (block: PhysicsTask, snap: ScheduleSnap) => boolean
 }
 
 export function PhysicsCanvas({

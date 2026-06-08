@@ -4,6 +4,7 @@ import {
   RefObject,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -11,6 +12,7 @@ import {
   DAYS,
   formatHour,
   HOUR_COUNT,
+  PlannerSettings,
   ScheduledEvent,
   ScheduleSnap,
   START_HOUR,
@@ -21,7 +23,9 @@ import {
 type WeeklyScheduleProps = {
   events: ScheduledEvent[]
   scheduleGridRef: RefObject<HTMLDivElement | null>
-  onMoveEvent: (eventId: string, snap: ScheduleSnap) => void
+  scheduleExportRef: RefObject<HTMLElement | null>
+  settings: PlannerSettings
+  onMoveEvent: (eventId: string, snap: ScheduleSnap) => boolean
   onReturnEventToPhysics: (event: ScheduledEvent, clientX: number, clientY: number) => void
 }
 
@@ -34,12 +38,32 @@ type ScheduledDragState = ViewportRect & {
   offsetY: number
 }
 
+type EventLayout = {
+  column: number
+  columns: number
+}
+
 const hourSlots = Array.from({ length: HOUR_COUNT + 1 }, (_, index) => START_HOUR + index)
 const dayLabels = DAYS.map((day) => day.slice(0, 3).toUpperCase())
 const EVENT_INSET = 6
 
 const clamp = (value: number, min: number, max: number) =>
   Math.min(Math.max(value, min), max)
+
+const getEventEndMinute = (event: ScheduledEvent) => event.startMinute + event.durationMinutes
+
+const formatClock = (minuteOfDay: number) => {
+  const hour = Math.floor(minuteOfDay / 60)
+  const minute = minuteOfDay % 60
+  const suffix = hour >= 12 ? 'p.m.' : 'a.m.'
+  const hour12 = hour % 12 === 0 ? 12 : hour % 12
+
+  if (minute === 0) {
+    return `${hour12} ${suffix}`
+  }
+
+  return `${hour12}:${String(minute).padStart(2, '0')} ${suffix}`
+}
 
 const getScheduleSnap = (
   scheduleGrid: HTMLDivElement | null,
@@ -83,14 +107,87 @@ const getScheduleSnap = (
   }
 }
 
-const getEventStyle = (event: ScheduledEvent): CSSProperties => {
+const getOverlapLayouts = (events: ScheduledEvent[], allowOverlap: boolean) => {
+  const layouts = new Map<string, EventLayout>()
+
+  if (!allowOverlap) {
+    events.forEach((event) => layouts.set(event.id, { column: 0, columns: 1 }))
+    return layouts
+  }
+
+  DAYS.forEach((_, dayIndex) => {
+    const dayEvents = events
+      .filter((event) => event.dayIndex === dayIndex)
+      .sort((a, b) => a.startMinute - b.startMinute || getEventEndMinute(a) - getEventEndMinute(b))
+    const clusters: ScheduledEvent[][] = []
+    let currentCluster: ScheduledEvent[] = []
+    let clusterEnd = -Infinity
+
+    dayEvents.forEach((event) => {
+      if (currentCluster.length === 0 || event.startMinute < clusterEnd) {
+        currentCluster.push(event)
+        clusterEnd = Math.max(clusterEnd, getEventEndMinute(event))
+        return
+      }
+
+      clusters.push(currentCluster)
+      currentCluster = [event]
+      clusterEnd = getEventEndMinute(event)
+    })
+
+    if (currentCluster.length > 0) {
+      clusters.push(currentCluster)
+    }
+
+    clusters.forEach((cluster) => {
+      const columnEnds: number[] = []
+
+      cluster.forEach((event) => {
+        let column = columnEnds.findIndex((endMinute) => event.startMinute >= endMinute)
+
+        if (column === -1) {
+          column = columnEnds.length
+          columnEnds.push(getEventEndMinute(event))
+        } else {
+          columnEnds[column] = getEventEndMinute(event)
+        }
+
+        layouts.set(event.id, {
+          column,
+          columns: 1,
+        })
+      })
+
+      const columns = Math.max(1, columnEnds.length)
+      cluster.forEach((event) => {
+        const currentLayout = layouts.get(event.id)
+
+        if (currentLayout) {
+          layouts.set(event.id, {
+            ...currentLayout,
+            columns,
+          })
+        }
+      })
+    })
+  })
+
+  return layouts
+}
+
+const getEventStyle = (
+  event: ScheduledEvent,
+  layout: EventLayout,
+): CSSProperties => {
   const topPercent = ((event.startMinute - START_HOUR * 60) / TOTAL_SCHEDULE_MINUTES) * 100
   const heightPercent = (event.durationMinutes / TOTAL_SCHEDULE_MINUTES) * 100
+  const dayOffset = `(${event.dayIndex} * 100% / ${DAYS.length})`
+  const columnWidth = `(100% / ${DAYS.length} - ${EVENT_INSET * 2}px) / ${layout.columns}`
 
   return {
-    left: `calc(${event.dayIndex} * 100% / ${DAYS.length} + ${EVENT_INSET}px)`,
+    left: `calc(${dayOffset} + ${EVENT_INSET}px + (${columnWidth}) * ${layout.column})`,
     top: `calc(${topPercent}% + 5px)`,
-    width: `calc(100% / ${DAYS.length} - ${EVENT_INSET * 2}px)`,
+    width: `calc(${columnWidth} - ${layout.columns > 1 ? 2 : 0}px)`,
     height: `calc(${heightPercent}% - 10px)`,
     minHeight: '26px',
     backgroundColor: event.color,
@@ -107,6 +204,8 @@ const getSnapVisualRect = (snap: ScheduleSnap): ViewportRect => ({
 export function WeeklySchedule({
   events,
   scheduleGridRef,
+  scheduleExportRef,
+  settings,
   onMoveEvent,
   onReturnEventToPhysics,
 }: WeeklyScheduleProps) {
@@ -116,6 +215,10 @@ export function WeeklySchedule({
   const frameRef = useRef<number | null>(null)
   const isDragging = dragState?.mode === 'dragging'
   const draggedEventId = dragState?.event.id ?? null
+  const eventLayouts = useMemo(
+    () => getOverlapLayouts(events, settings.allowOverlap),
+    [events, settings.allowOverlap],
+  )
 
   useEffect(() => {
     dragStateRef.current = dragState
@@ -189,8 +292,9 @@ export function WeeklySchedule({
       })
 
       snapTimerRef.current = window.setTimeout(() => {
-        onMoveEvent(activeDrag.event.id, snap)
-        setDragState(null)
+        const didMove = onMoveEvent(activeDrag.event.id, snap)
+        setDragState(didMove ? null : activeDrag)
+        window.requestAnimationFrame(() => setDragState(null))
       }, 260)
     }
 
@@ -229,76 +333,79 @@ export function WeeklySchedule({
   )
 
   return (
-    <section className="h-full min-h-0 overflow-hidden rounded-[10px] border border-[#f1ddcb] bg-[#fffaf0]/88 shadow-[0_0_18px_rgba(127,84,45,0.11)] backdrop-blur">
-      <div className="flex h-full min-h-0 flex-col px-7 pb-6 pt-5">
-        <header className="mb-5">
-          <h1 className="text-2xl font-extrabold text-[#3c3939]">My Week</h1>
-        </header>
+    <section
+      ref={scheduleExportRef}
+      className="h-full min-h-0 overflow-hidden rounded-[10px] border border-[#f1ddcb] bg-[#fffaf0]/88 shadow-[0_0_18px_rgba(127,84,45,0.11)] backdrop-blur"
+      data-testid="weekly-schedule"
+    >
+      <div className="grid h-full min-h-0 grid-cols-[48px_minmax(0,1fr)] grid-rows-[34px_minmax(0,1fr)] overflow-hidden px-6 pb-5 pt-3">
+        <div />
 
-        <div className="grid min-h-0 flex-1 grid-cols-[46px_minmax(0,1fr)] grid-rows-[28px_minmax(0,1fr)] overflow-hidden">
-          <div />
-
-          <div className="grid" style={{ gridTemplateColumns: `repeat(${DAYS.length}, minmax(0, 1fr))` }}>
-            {dayLabels.map((day) => (
-              <div
-                key={day}
-                className="flex items-center justify-center text-xs font-extrabold text-[#575150]"
-              >
-                {day}
-              </div>
-            ))}
-          </div>
-
-          <div className="relative">
-            {hourSlots.map((hour, index) => (
-              <div
-                key={hour}
-                className="absolute right-3 whitespace-nowrap text-xs font-extrabold text-[#575150]"
-                style={{
-                  top: `${(index / HOUR_COUNT) * 100}%`,
-                  transform:
-                    index === 0
-                      ? 'translateY(0)'
-                      : index === HOUR_COUNT
-                        ? 'translateY(-100%)'
-                        : 'translateY(-50%)',
-                }}
-              >
-                {formatHour(hour)}
-              </div>
-            ))}
-          </div>
-
-          <div
-            ref={scheduleGridRef}
-            className="relative overflow-hidden bg-transparent"
-            data-testid="schedule-grid"
-          >
+        <div className="grid" style={{ gridTemplateColumns: `repeat(${DAYS.length}, minmax(0, 1fr))` }}>
+          {dayLabels.map((day) => (
             <div
-              className="absolute inset-0 grid"
+              key={day}
+              className="flex items-center justify-center text-xs font-extrabold text-[#575150]"
+            >
+              {day}
+            </div>
+          ))}
+        </div>
+
+        <div className="relative">
+          {hourSlots.map((hour, index) => (
+            <div
+              key={hour}
+              className="absolute right-3 whitespace-nowrap text-xs font-extrabold text-[#575150]"
               style={{
-                gridTemplateColumns: `repeat(${DAYS.length}, minmax(0, 1fr))`,
-                gridTemplateRows: `repeat(${HOUR_COUNT}, minmax(0, 1fr))`,
+                top: `${(index / HOUR_COUNT) * 100}%`,
+                transform:
+                  index === 0
+                    ? 'translateY(0)'
+                    : index === HOUR_COUNT
+                      ? 'translateY(-100%)'
+                      : 'translateY(-50%)',
               }}
             >
-              {Array.from({ length: DAYS.length * HOUR_COUNT }, (_, index) => (
-                <div
-                  key={index}
-                  className="border-l border-t border-[#efdccc] bg-transparent transition-colors hover:bg-[#fff4dc]/70"
-                />
-              ))}
+              {formatHour(hour)}
             </div>
+          ))}
+        </div>
 
-            <div className="pointer-events-none absolute inset-y-0 right-0 w-px bg-[#efdccc]" />
-            <div className="pointer-events-none absolute bottom-0 left-0 right-0 h-px bg-[#efdccc]" />
+        <div
+          ref={scheduleGridRef}
+          className="relative overflow-hidden bg-transparent"
+          data-testid="schedule-grid"
+        >
+          <div
+            className="absolute inset-0 grid"
+            style={{
+              gridTemplateColumns: `repeat(${DAYS.length}, minmax(0, 1fr))`,
+              gridTemplateRows: `repeat(${HOUR_COUNT}, minmax(0, 1fr))`,
+            }}
+          >
+            {Array.from({ length: DAYS.length * HOUR_COUNT }, (_, index) => (
+              <div
+                key={index}
+                className="border-l border-t border-[#efdccc] bg-transparent transition-colors hover:bg-[#fff4dc]/70"
+              />
+            ))}
+          </div>
 
-            {events.map((event) => (
+          <div className="pointer-events-none absolute inset-y-0 right-0 w-px bg-[#efdccc]" />
+          <div className="pointer-events-none absolute bottom-0 left-0 right-0 h-px bg-[#efdccc]" />
+
+          {events.map((event) => {
+            const layout = eventLayouts.get(event.id) ?? { column: 0, columns: 1 }
+            const timeLabel = `${formatClock(event.startMinute)} - ${formatClock(getEventEndMinute(event))}`
+
+            return (
               <button
                 key={event.id}
                 type="button"
-                className="scheduled-event absolute flex min-w-0 touch-none select-none items-center justify-center rounded-[10px] px-2 text-center text-sm font-bold text-white shadow-sm outline-none transition hover:scale-[1.02] focus-visible:ring-4 focus-visible:ring-[#ffd9c8]"
+                className="scheduled-event absolute flex min-w-0 touch-none select-none flex-col items-center justify-center rounded-[10px] px-2 text-center text-sm font-bold leading-tight text-white shadow-sm outline-none transition hover:scale-[1.02] focus-visible:ring-4 focus-visible:ring-[#ffd9c8]"
                 style={{
-                  ...getEventStyle(event),
+                  ...getEventStyle(event, layout),
                   opacity: draggedEventId === event.id ? 0 : 1,
                 }}
                 title={`${event.activityName} - ${event.durationLabel}`}
@@ -306,10 +413,15 @@ export function WeeklySchedule({
                 data-testid="scheduled-event"
                 onPointerDown={(pointerEvent) => handleEventPointerDown(event, pointerEvent)}
               >
-                <span className="truncate">{event.activityName}</span>
+                <span className="max-w-full truncate">{event.activityName}</span>
+                {settings.showTimeOnBlock ? (
+                  <span className="mt-0.5 max-w-full truncate text-[10px] font-bold opacity-90">
+                    {timeLabel}
+                  </span>
+                ) : null}
               </button>
-            ))}
-          </div>
+            )
+          })}
         </div>
       </div>
 
