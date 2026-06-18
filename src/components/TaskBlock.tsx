@@ -6,22 +6,33 @@ import { PhysicsTask, ScheduleSnap } from '../types/planner'
 type TaskBlockProps = {
   block: PhysicsTask
   scheduleGridRef: RefObject<HTMLDivElement | null>
+  trashRef: RefObject<HTMLDivElement | null>
   physics: Pick<
     MatterWorldControls,
     'startDrag' | 'moveDrag' | 'releaseToPhysics' | 'removeBlock'
   >
   onScheduleBlock: (block: PhysicsTask, snap: ScheduleSnap) => boolean
+  onTrashProximityChange: (isNearTrash: boolean) => void
 }
 
-export function TaskBlock({ block, scheduleGridRef, physics, onScheduleBlock }: TaskBlockProps) {
+export function TaskBlock({
+  block,
+  scheduleGridRef,
+  trashRef,
+  physics,
+  onScheduleBlock,
+  onTrashProximityChange,
+}: TaskBlockProps) {
   const { bind, visualStyle, isDragging, isSnapping } = useDragAndSnap({
     block,
     scheduleGridRef,
+    trashRef,
     startDrag: physics.startDrag,
     moveDrag: physics.moveDrag,
     releaseToPhysics: physics.releaseToPhysics,
     removeBlock: physics.removeBlock,
     onScheduleBlock,
+    onTrashProximityChange,
   })
 
   const physicsStyle: CSSProperties = {

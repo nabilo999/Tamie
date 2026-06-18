@@ -272,6 +272,7 @@ function App() {
   const scheduleGridRef = useRef<HTMLDivElement | null>(null)
   const scheduleExportRef = useRef<HTMLElement | null>(null)
   const factoryRef = useRef<HTMLDivElement | null>(null)
+  const trashRef = useRef<HTMLDivElement | null>(null)
   const manufactureTimersRef = useRef<number[]>([])
   const physics = useMatterWorld(factoryRef)
 
@@ -280,6 +281,7 @@ function App() {
   const [isManufacturing, setIsManufacturing] = useState(false)
   const [isSettingsOpen, setIsSettingsOpen] = useState(false)
   const [isCalendarOpen, setIsCalendarOpen] = useState(false)
+  const [isTrashOpen, setIsTrashOpen] = useState(false)
   const [calendarStatus, setCalendarStatus] = useState('')
   const [isSavingCalendar, setIsSavingCalendar] = useState(false)
   const [isOAuthCallback, setIsOAuthCallback] = useState(() =>
@@ -389,6 +391,10 @@ function App() {
     },
     [physics],
   )
+
+  const handleDeleteScheduledEvent = useCallback((eventId: string) => {
+    setScheduledEvents((current) => current.filter((scheduledEvent) => scheduledEvent.id !== eventId))
+  }, [])
 
   const handleSaveAsPdf = useCallback(async () => {
     const preview = window.open('', '_blank')
@@ -503,9 +509,12 @@ function App() {
             events={scheduledEvents}
             scheduleGridRef={scheduleGridRef}
             scheduleExportRef={scheduleExportRef}
+            trashRef={trashRef}
             settings={settings}
             onMoveEvent={handleMoveScheduledEvent}
             onReturnEventToPhysics={handleReturnEventToPhysics}
+            onDeleteEvent={handleDeleteScheduledEvent}
+            onTrashProximityChange={setIsTrashOpen}
           />
         </div>
         <div className="flex gap-1 lg:absolute lg:right-0 lg:top-0 lg:z-40 lg:h-10 lg:w-[31.1%]">
@@ -545,11 +554,27 @@ function App() {
           <FactoryArea
             factoryRef={factoryRef}
             scheduleGridRef={scheduleGridRef}
+            trashRef={trashRef}
             physics={physics}
             machineActive={machineActive}
             onScheduleBlock={handleScheduleBlock}
+            onTrashProximityChange={setIsTrashOpen}
           />
         </div>
+      </div>
+
+      <div
+        ref={trashRef}
+        className={`trash-zone fixed bottom-5 left-5 z-[90] h-24 w-24 ${isTrashOpen ? 'trash-zone-open' : ''}`}
+        aria-hidden="true"
+      >
+        <div className="trash-lid" />
+        <div className="trash-can">
+          <span />
+          <span />
+          <span />
+        </div>
+        <div className="trash-glow" />
       </div>
 
       {isSettingsOpen ? (

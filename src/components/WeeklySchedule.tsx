@@ -24,9 +24,12 @@ type WeeklyScheduleProps = {
   events: ScheduledEvent[]
   scheduleGridRef: RefObject<HTMLDivElement | null>
   scheduleExportRef: RefObject<HTMLElement | null>
+  trashRef: RefObject<HTMLDivElement | null>
   settings: PlannerSettings
   onMoveEvent: (eventId: string, snap: ScheduleSnap) => boolean
   onReturnEventToPhysics: (event: ScheduledEvent, clientX: number, clientY: number) => void
+  onDeleteEvent: (eventId: string) => void
+  onTrashProximityChange: (isNearTrash: boolean) => void
 }
 
 type ScheduledDragMode = 'dragging' | 'snapping'
@@ -36,6 +39,10 @@ type ScheduledDragState = ViewportRect & {
   mode: ScheduledDragMode
   offsetX: number
   offsetY: number
+  startX: number
+  startY: number
+  hasMoved: boolean
+  wasSelected: boolean
 }
 
 type EventLayout = {
@@ -46,6 +53,7 @@ type EventLayout = {
 const hourSlots = Array.from({ length: HOUR_COUNT + 1 }, (_, index) => START_HOUR + index)
 const dayLabels = DAYS.map((day) => day.slice(0, 3).toUpperCase())
 const EVENT_INSET = 6
+const CLICK_MOVE_THRESHOLD = 6
 
 const clamp = (value: number, min: number, max: number) =>
   Math.min(Math.max(value, min), max)
@@ -201,15 +209,40 @@ const getSnapVisualRect = (snap: ScheduleSnap): ViewportRect => ({
   height: Math.max(26, snap.targetRect.height - 10),
 })
 
+const isNearTrash = (
+  trashElement: HTMLDivElement | null,
+  clientX: number,
+  clientY: number,
+) => {
+  if (!trashElement) {
+    return false
+  }
+
+  const rect = trashElement.getBoundingClientRect()
+  const magnet = 86
+
+  return (
+    clientX >= rect.left - magnet &&
+    clientX <= rect.right + magnet &&
+    clientY >= rect.top - magnet &&
+    clientY <= rect.bottom + magnet
+  )
+}
+
 export function WeeklySchedule({
   events,
   scheduleGridRef,
   scheduleExportRef,
+  trashRef,
   settings,
   onMoveEvent,
   onReturnEventToPhysics,
+  onDeleteEvent,
+  onTrashProximityChange,
 }: WeeklyScheduleProps) {
   const [dragState, setDragState] = useState<ScheduledDragState | null>(null)
+  const [selectedEventId, setSelectedEventId] = useState<string | null>(null)
+  const [deletingEventIds, setDeletingEventIds] = useState<string[]>([])
   const dragStateRef = useRef<ScheduledDragState | null>(null)
   const snapTimerRef = useRef<number | null>(null)
   const frameRef = useRef<number | null>(null)
@@ -238,6 +271,30 @@ export function WeeklySchedule({
   )
 
   useEffect(() => {
+    if (!selectedEventId) {
+      return undefined
+    }
+
+    const handlePointerDown = (event: globalThis.PointerEvent) => {
+      const target = event.target
+
+      if (!(target instanceof HTMLElement)) {
+        return
+      }
+
+      if (target.closest(`[data-scheduled-id="${selectedEventId}"]`)) {
+        return
+      }
+
+      setSelectedEventId(null)
+    }
+
+    window.addEventListener('pointerdown', handlePointerDown, true)
+
+    return () => window.removeEventListener('pointerdown', handlePointerDown, true)
+  }, [selectedEventId])
+
+  useEffect(() => {
     if (!isDragging) {
       return undefined
     }
@@ -249,17 +306,39 @@ export function WeeklySchedule({
         return
       }
 
+      const distance = Math.hypot(event.clientX - activeDrag.startX, event.clientY - activeDrag.startY)
+
       setDragState({
         ...activeDrag,
         left: event.clientX - activeDrag.offsetX,
         top: event.clientY - activeDrag.offsetY,
+        hasMoved: activeDrag.hasMoved || distance > CLICK_MOVE_THRESHOLD,
       })
+      onTrashProximityChange(isNearTrash(trashRef.current, event.clientX, event.clientY))
     }
 
     const handlePointerUp = (event: globalThis.PointerEvent) => {
       const activeDrag = dragStateRef.current
 
       if (!activeDrag || activeDrag.mode !== 'dragging') {
+        return
+      }
+
+      onTrashProximityChange(false)
+
+      const distance = Math.hypot(event.clientX - activeDrag.startX, event.clientY - activeDrag.startY)
+      const hasMoved = activeDrag.hasMoved || distance > CLICK_MOVE_THRESHOLD
+
+      if (!hasMoved) {
+        setSelectedEventId(activeDrag.wasSelected ? null : activeDrag.event.id)
+        setDragState(null)
+        return
+      }
+
+      if (isNearTrash(trashRef.current, event.clientX, event.clientY)) {
+        setSelectedEventId(null)
+        setDragState(null)
+        onDeleteEvent(activeDrag.event.id)
         return
       }
 
@@ -305,7 +384,15 @@ export function WeeklySchedule({
       window.removeEventListener('pointermove', handlePointerMove)
       window.removeEventListener('pointerup', handlePointerUp)
     }
-  }, [isDragging, onMoveEvent, onReturnEventToPhysics, scheduleGridRef])
+  }, [
+    isDragging,
+    onDeleteEvent,
+    onMoveEvent,
+    onReturnEventToPhysics,
+    onTrashProximityChange,
+    scheduleGridRef,
+    trashRef,
+  ])
 
   const handleEventPointerDown = useCallback(
     (event: ScheduledEvent, pointerEvent: PointerEvent<HTMLButtonElement>) => {
@@ -317,6 +404,8 @@ export function WeeklySchedule({
 
       pointerEvent.preventDefault()
       pointerEvent.currentTarget.setPointerCapture(pointerEvent.pointerId)
+      setSelectedEventId(null)
+      onTrashProximityChange(isNearTrash(trashRef.current, pointerEvent.clientX, pointerEvent.clientY))
 
       setDragState({
         event,
@@ -327,9 +416,25 @@ export function WeeklySchedule({
         height: rect.height,
         offsetX: pointerEvent.clientX - rect.left,
         offsetY: pointerEvent.clientY - rect.top,
+        startX: pointerEvent.clientX,
+        startY: pointerEvent.clientY,
+        hasMoved: false,
+        wasSelected: selectedEventId === event.id,
       })
     },
-    [],
+    [onTrashProximityChange, selectedEventId, trashRef],
+  )
+
+  const handleDeleteSelectedEvent = useCallback(
+    (eventId: string) => {
+      setSelectedEventId(null)
+      setDeletingEventIds((current) => [...current, eventId])
+      window.setTimeout(() => {
+        onDeleteEvent(eventId)
+        setDeletingEventIds((current) => current.filter((id) => id !== eventId))
+      }, 180)
+    },
+    [onDeleteEvent],
   )
 
   return (
@@ -398,28 +503,49 @@ export function WeeklySchedule({
           {events.map((event) => {
             const layout = eventLayouts.get(event.id) ?? { column: 0, columns: 1 }
             const timeLabel = `${formatClock(event.startMinute)} - ${formatClock(getEventEndMinute(event))}`
+            const isSelected = selectedEventId === event.id
 
             return (
-              <button
+              <div
                 key={event.id}
-                type="button"
-                className="scheduled-event absolute flex min-w-0 touch-none select-none flex-col items-center justify-center rounded-[10px] px-2 text-center text-sm font-bold leading-tight text-white shadow-sm outline-none transition hover:scale-[1.02] focus-visible:ring-4 focus-visible:ring-[#ffd9c8]"
+                className={`scheduled-event-shell absolute min-w-0 ${
+                  isSelected ? 'scheduled-event-selected' : ''
+                } ${deletingEventIds.includes(event.id) ? 'scheduled-event-deleting' : ''}`}
                 style={{
                   ...getEventStyle(event, layout),
                   opacity: draggedEventId === event.id ? 0 : 1,
                 }}
-                title={`${event.activityName} - ${event.durationLabel}`}
-                aria-label={`Move ${event.activityName}`}
-                data-testid="scheduled-event"
-                onPointerDown={(pointerEvent) => handleEventPointerDown(event, pointerEvent)}
+                data-scheduled-id={event.id}
               >
-                <span className="max-w-full truncate">{event.activityName}</span>
-                {settings.showTimeOnBlock ? (
-                  <span className="mt-0.5 max-w-full truncate text-[10px] font-bold opacity-90">
-                    {timeLabel}
-                  </span>
+                <button
+                  type="button"
+                  className="scheduled-event flex h-full w-full touch-none select-none flex-col items-center justify-center rounded-[10px] px-2 text-center text-sm font-bold leading-tight text-white shadow-sm outline-none transition hover:scale-[1.02] focus-visible:ring-4 focus-visible:ring-[#ffd9c8]"
+                  style={{ backgroundColor: event.color }}
+                  title={`${event.activityName} - ${event.durationLabel}`}
+                  aria-label={`Move ${event.activityName}`}
+                  data-testid="scheduled-event"
+                  onPointerDown={(pointerEvent) => handleEventPointerDown(event, pointerEvent)}
+                >
+                  <span className="max-w-full truncate">{event.activityName}</span>
+                  {settings.showTimeOnBlock ? (
+                    <span className="mt-0.5 max-w-full truncate text-[10px] font-bold opacity-90">
+                      {timeLabel}
+                    </span>
+                  ) : null}
+                </button>
+
+                {isSelected ? (
+                  <button
+                    type="button"
+                    className="delete-tab"
+                    style={{ backgroundColor: event.color }}
+                    aria-label={`Delete ${event.activityName}`}
+                    onClick={() => handleDeleteSelectedEvent(event.id)}
+                  >
+                    x
+                  </button>
                 ) : null}
-              </button>
+              </div>
             )
           })}
         </div>

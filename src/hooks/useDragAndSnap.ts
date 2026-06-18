@@ -23,11 +23,13 @@ type DragVisual = ViewportRect & {
 type UseDragAndSnapOptions = {
   block: PhysicsTask
   scheduleGridRef: RefObject<HTMLDivElement | null>
+  trashRef: RefObject<HTMLDivElement | null>
   startDrag: (id: string) => void
   moveDrag: (id: string, clientX: number, clientY: number) => void
   releaseToPhysics: (id: string, clientX: number, clientY: number) => void
   removeBlock: (id: string) => void
   onScheduleBlock: (block: PhysicsTask, snap: ScheduleSnap) => boolean
+  onTrashProximityChange: (isNearTrash: boolean) => void
 }
 
 const getScheduleSnap = (
@@ -76,14 +78,36 @@ const getScheduleSnap = (
   }
 }
 
+const isNearTrash = (
+  trashElement: HTMLDivElement | null,
+  clientX: number,
+  clientY: number,
+) => {
+  if (!trashElement) {
+    return false
+  }
+
+  const rect = trashElement.getBoundingClientRect()
+  const magnet = 86
+
+  return (
+    clientX >= rect.left - magnet &&
+    clientX <= rect.right + magnet &&
+    clientY >= rect.top - magnet &&
+    clientY <= rect.bottom + magnet
+  )
+}
+
 export const useDragAndSnap = ({
   block,
   scheduleGridRef,
+  trashRef,
   startDrag,
   moveDrag,
   releaseToPhysics,
   removeBlock,
   onScheduleBlock,
+  onTrashProximityChange,
 }: UseDragAndSnapOptions) => {
   const [visual, setVisual] = useState<DragVisual | null>(null)
   const visualRef = useRef<DragVisual | null>(null)
@@ -150,12 +174,21 @@ export const useDragAndSnap = ({
         top: nextTop,
       })
       moveDrag(block.id, event.clientX, event.clientY)
+      onTrashProximityChange(isNearTrash(trashRef.current, event.clientX, event.clientY))
     }
 
     const handlePointerUp = (event: globalThis.PointerEvent) => {
       const activeVisual = visualRef.current
 
       if (!activeVisual || activeVisual.mode !== 'dragging') {
+        return
+      }
+
+      onTrashProximityChange(false)
+
+      if (isNearTrash(trashRef.current, event.clientX, event.clientY)) {
+        setVisual(null)
+        removeBlock(block.id)
         return
       }
 
@@ -206,7 +239,17 @@ export const useDragAndSnap = ({
       window.removeEventListener('pointermove', handlePointerMove)
       window.removeEventListener('pointerup', handlePointerUp)
     }
-  }, [block.id, completeSnap, isActivelyDragging, moveDrag, releaseToPhysics, scheduleGridRef])
+  }, [
+    block.id,
+    completeSnap,
+    isActivelyDragging,
+    moveDrag,
+    onTrashProximityChange,
+    releaseToPhysics,
+    removeBlock,
+    scheduleGridRef,
+    trashRef,
+  ])
 
   const handlePointerDown = useCallback(
     (event: PointerEvent<HTMLButtonElement>) => {
@@ -222,6 +265,7 @@ export const useDragAndSnap = ({
       event.currentTarget.setPointerCapture(event.pointerId)
 
       startDrag(block.id)
+      onTrashProximityChange(isNearTrash(trashRef.current, event.clientX, event.clientY))
       setVisual({
         mode: 'dragging',
         left: rect.left,
@@ -232,7 +276,7 @@ export const useDragAndSnap = ({
         offsetY,
       })
     },
-    [block.id, startDrag],
+    [block.id, onTrashProximityChange, startDrag, trashRef],
   )
 
   const visualStyle: CSSProperties | null = visual

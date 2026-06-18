@@ -8,17 +8,21 @@ import { PhysicsCanvas } from './PhysicsCanvas'
 type FactoryAreaProps = {
   factoryRef: RefObject<HTMLDivElement | null>
   scheduleGridRef: RefObject<HTMLDivElement | null>
+  trashRef: RefObject<HTMLDivElement | null>
   physics: MatterWorldControls
   machineActive: boolean
   onScheduleBlock: (block: PhysicsTask, snap: ScheduleSnap) => boolean
+  onTrashProximityChange: (isNearTrash: boolean) => void
 }
 
 export function FactoryArea({
   factoryRef,
   scheduleGridRef,
+  trashRef,
   physics,
   machineActive,
   onScheduleBlock,
+  onTrashProximityChange,
 }: FactoryAreaProps) {
   return (
     <section
@@ -38,8 +42,10 @@ export function FactoryArea({
       <PhysicsCanvas
         blocks={physics.blocks}
         scheduleGridRef={scheduleGridRef}
+        trashRef={trashRef}
         physics={physics}
         onScheduleBlock={onScheduleBlock}
+        onTrashProximityChange={onTrashProximityChange}
       />
     </section>
   )
