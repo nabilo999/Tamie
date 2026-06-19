@@ -198,7 +198,6 @@ const getEventStyle = (
     width: `calc(${columnWidth} - ${layout.columns > 1 ? 2 : 0}px)`,
     height: `calc(${heightPercent}% - 10px)`,
     minHeight: '26px',
-    backgroundColor: event.color,
   }
 }
 
@@ -479,7 +478,7 @@ export function WeeklySchedule({
 
         <div
           ref={scheduleGridRef}
-          className="relative overflow-hidden bg-transparent"
+          className="relative overflow-visible bg-transparent"
           data-testid="schedule-grid"
         >
           <div
@@ -542,7 +541,7 @@ export function WeeklySchedule({
                     aria-label={`Delete ${event.activityName}`}
                     onClick={() => handleDeleteSelectedEvent(event.id)}
                   >
-                    x
+                    X
                   </button>
                 ) : null}
               </div>

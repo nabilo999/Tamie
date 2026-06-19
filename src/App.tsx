@@ -4,6 +4,8 @@ import googleCalendarIcon from './assets/google_cal.png'
 import outlookCalendarIcon from './assets/outlook_cal.png'
 import pdfIcon from './assets/pdf.png'
 import settingsIcon from './assets/settings.png'
+import trashCanImage from './assets/trashcan.png'
+import trashCanLidImage from './assets/trashcan_lid.png'
 import { BlockBuilder } from './components/BlockBuilder'
 import { FactoryArea } from './components/FactoryArea'
 import { WeeklySchedule } from './components/WeeklySchedule'
@@ -568,12 +570,8 @@ function App() {
         className={`trash-zone fixed bottom-5 left-5 z-[90] h-24 w-24 ${isTrashOpen ? 'trash-zone-open' : ''}`}
         aria-hidden="true"
       >
-        <div className="trash-lid" />
-        <div className="trash-can">
-          <span />
-          <span />
-          <span />
-        </div>
+        <img className="trash-lid" src={trashCanLidImage} alt="" />
+        <img className="trash-can" src={trashCanImage} alt="" />
         <div className="trash-glow" />
       </div>
 
