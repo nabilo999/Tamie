@@ -1,16 +1,18 @@
 import { CSSProperties, PointerEvent, RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import {
   DAYS,
-  HOUR_COUNT,
   PhysicsTask,
   ScheduleSnap,
   START_HOUR,
   TOTAL_SCHEDULE_MINUTES,
   ViewportRect,
+  snapScheduleStartOffset,
 } from '../types/planner'
 
 const clamp = (value: number, min: number, max: number) =>
   Math.min(Math.max(value, min), max)
+
+const SNAP_PREVIEW_INSET = 6
 
 type DragMode = 'dragging' | 'snapping'
 
@@ -18,6 +20,8 @@ type DragVisual = ViewportRect & {
   mode: DragMode
   offsetX: number
   offsetY: number
+  sourceWidth: number
+  sourceHeight: number
 }
 
 type UseDragAndSnapOptions = {
@@ -37,6 +41,7 @@ const getScheduleSnap = (
   clientX: number,
   clientY: number,
   durationMinutes: number,
+  snapY = clientY,
 ): ScheduleSnap | null => {
   if (!scheduleGrid) {
     return null
@@ -54,15 +59,11 @@ const getScheduleSnap = (
   }
 
   const dayWidth = rect.width / DAYS.length
-  const hourHeight = rect.height / HOUR_COUNT
   const dayIndex = clamp(Math.floor((clientX - rect.left) / dayWidth), 0, DAYS.length - 1)
-  const maxStartHourIndex = Math.max(0, HOUR_COUNT - Math.ceil(durationMinutes / 60))
-  const hourIndex = clamp(
-    Math.floor((clientY - rect.top) / hourHeight),
-    0,
-    maxStartHourIndex,
-  )
-  const startMinute = START_HOUR * 60 + hourIndex * 60
+  const rawOffsetMinutes = ((snapY - rect.top) / rect.height) * TOTAL_SCHEDULE_MINUTES
+  const startOffsetMinutes = snapScheduleStartOffset(rawOffsetMinutes, durationMinutes)
+  const hourIndex = Math.floor(startOffsetMinutes / 60)
+  const startMinute = START_HOUR * 60 + startOffsetMinutes
   const durationHeight = (durationMinutes / TOTAL_SCHEDULE_MINUTES) * rect.height
 
   return {
@@ -71,10 +72,19 @@ const getScheduleSnap = (
     startMinute,
     targetRect: {
       left: rect.left + dayIndex * dayWidth,
-      top: rect.top + hourIndex * hourHeight,
+      top: rect.top + (startOffsetMinutes / TOTAL_SCHEDULE_MINUTES) * rect.height,
       width: dayWidth,
       height: durationHeight,
     },
+  }
+}
+
+const getSnapVisualRect = (snap: ScheduleSnap): ViewportRect => {
+  return {
+    left: snap.targetRect.left + SNAP_PREVIEW_INSET,
+    top: snap.targetRect.top + SNAP_PREVIEW_INSET,
+    width: Math.max(48, snap.targetRect.width - SNAP_PREVIEW_INSET * 2),
+    height: Math.max(32, snap.targetRect.height - SNAP_PREVIEW_INSET * 2),
   }
 }
 
@@ -167,11 +177,24 @@ export const useDragAndSnap = ({
 
       const nextLeft = event.clientX - activeVisual.offsetX
       const nextTop = event.clientY - activeVisual.offsetY
+      const snap = getScheduleSnap(
+        scheduleGridRef.current,
+        event.clientX,
+        event.clientY,
+        blockRef.current.durationMinutes,
+        event.clientY - activeVisual.offsetY - SNAP_PREVIEW_INSET,
+      )
 
       setVisual({
         ...activeVisual,
-        left: nextLeft,
-        top: nextTop,
+        ...(snap
+          ? getSnapVisualRect(snap)
+          : {
+              left: nextLeft,
+              top: nextTop,
+              width: activeVisual.sourceWidth,
+              height: activeVisual.sourceHeight,
+            }),
       })
       moveDrag(block.id, event.clientX, event.clientY)
       onTrashProximityChange(isNearTrash(trashRef.current, event.clientX, event.clientY))
@@ -197,6 +220,7 @@ export const useDragAndSnap = ({
         event.clientX,
         event.clientY,
         blockRef.current.durationMinutes,
+        event.clientY - activeVisual.offsetY - SNAP_PREVIEW_INSET,
       )
 
       if (!snap) {
@@ -205,13 +229,7 @@ export const useDragAndSnap = ({
         return
       }
 
-      const inset = 6
-      const target = {
-        left: snap.targetRect.left + inset,
-        top: snap.targetRect.top + inset,
-        width: Math.max(48, snap.targetRect.width - inset * 2),
-        height: Math.max(32, snap.targetRect.height - inset * 2),
-      }
+      const target = getSnapVisualRect(snap)
 
       setVisual({
         ...activeVisual,
@@ -274,6 +292,8 @@ export const useDragAndSnap = ({
         height: rect.height,
         offsetX,
         offsetY,
+        sourceWidth: rect.width,
+        sourceHeight: rect.height,
       })
     },
     [block.id, onTrashProximityChange, startDrag, trashRef],

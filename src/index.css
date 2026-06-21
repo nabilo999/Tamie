@@ -115,6 +115,13 @@ input {
   z-index: 2;
 }
 
+.scheduled-event-drag-preview {
+  position: fixed;
+  z-index: 120;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+  will-change: left, top, width, height, transform;
+}
+
 .scheduled-event-shell {
   z-index: 2;
   transform-origin: center;
@@ -136,18 +143,16 @@ input {
   top: -34px;
   z-index: 1;
   display: grid;
-  width: 48px;
+  width: 36px;
   height: 46px;
   place-items: start center;
   border: 0;
   border-radius: 22px 22px 8px 8px;
   color: #ffffff;
   cursor: pointer;
-  font-size: 24px;
-  font-weight: 900;
   line-height: 1;
   opacity: 0.72;
-  padding-top: 9px;
+  padding: 0;
   box-shadow: 0 6px 14px rgba(69, 44, 32, 0.18);
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
   animation: delete-tab-pop 120ms ease-out both;
@@ -156,6 +161,34 @@ input {
 .delete-tab:hover {
   opacity: 0.92;
   transform: translateY(-2px);
+}
+
+.delete-tab-icon {
+  position: relative;
+  display: block;
+  width: 14px;
+  height: 14px;
+  margin-top: 11px;
+  color: #efefef;
+}
+
+.delete-tab-icon span {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 14px;
+  height: 2px;
+  border-radius: 999px;
+  background: currentColor;
+  transform-origin: center;
+}
+
+.delete-tab-icon span:first-child {
+  transform: translateY(-50%) rotate(45deg);
+}
+
+.delete-tab-icon span:last-child {
+  transform: translateY(-50%) rotate(-45deg);
 }
 
 .task-block {

@@ -8,16 +8,21 @@ import {
   useRef,
   useState,
 } from 'react'
+import { createPortal } from 'react-dom'
 import {
   DAYS,
   formatHour,
   HOUR_COUNT,
   PlannerSettings,
+  PHYSICS_TASK_HEIGHT,
+  PHYSICS_TASK_WIDTH,
   ScheduledEvent,
   ScheduleSnap,
+  SCHEDULE_SNAP_SLOT_COUNT,
   START_HOUR,
   TOTAL_SCHEDULE_MINUTES,
   ViewportRect,
+  snapScheduleStartOffset,
 } from '../types/planner'
 
 type WeeklyScheduleProps = {
@@ -39,10 +44,13 @@ type ScheduledDragState = ViewportRect & {
   mode: ScheduledDragMode
   offsetX: number
   offsetY: number
+  sourceWidth: number
+  sourceHeight: number
   startX: number
   startY: number
   hasMoved: boolean
   wasSelected: boolean
+  isReturningToPhysics: boolean
 }
 
 type EventLayout = {
@@ -51,8 +59,11 @@ type EventLayout = {
 }
 
 const hourSlots = Array.from({ length: HOUR_COUNT + 1 }, (_, index) => START_HOUR + index)
+const snapTickSlots = Array.from({ length: SCHEDULE_SNAP_SLOT_COUNT - 1 }, (_, index) => index + 1)
+  .filter((slot) => slot % 4 !== 0)
 const dayLabels = DAYS.map((day) => day.slice(0, 3).toUpperCase())
 const EVENT_INSET = 6
+const EVENT_TOP_OFFSET = 5
 const CLICK_MOVE_THRESHOLD = 6
 
 const clamp = (value: number, min: number, max: number) =>
@@ -78,6 +89,7 @@ const getScheduleSnap = (
   clientX: number,
   clientY: number,
   durationMinutes: number,
+  snapY = clientY,
 ): ScheduleSnap | null => {
   if (!scheduleGrid) {
     return null
@@ -95,11 +107,11 @@ const getScheduleSnap = (
   }
 
   const dayWidth = rect.width / DAYS.length
-  const hourHeight = rect.height / HOUR_COUNT
   const dayIndex = clamp(Math.floor((clientX - rect.left) / dayWidth), 0, DAYS.length - 1)
-  const maxStartHourIndex = Math.max(0, HOUR_COUNT - Math.ceil(durationMinutes / 60))
-  const hourIndex = clamp(Math.floor((clientY - rect.top) / hourHeight), 0, maxStartHourIndex)
-  const startMinute = START_HOUR * 60 + hourIndex * 60
+  const rawOffsetMinutes = ((snapY - rect.top) / rect.height) * TOTAL_SCHEDULE_MINUTES
+  const startOffsetMinutes = snapScheduleStartOffset(rawOffsetMinutes, durationMinutes)
+  const hourIndex = Math.floor(startOffsetMinutes / 60)
+  const startMinute = START_HOUR * 60 + startOffsetMinutes
   const durationHeight = (durationMinutes / TOTAL_SCHEDULE_MINUTES) * rect.height
 
   return {
@@ -108,7 +120,7 @@ const getScheduleSnap = (
     startMinute,
     targetRect: {
       left: rect.left + dayIndex * dayWidth,
-      top: rect.top + hourIndex * hourHeight,
+      top: rect.top + (startOffsetMinutes / TOTAL_SCHEDULE_MINUTES) * rect.height,
       width: dayWidth,
       height: durationHeight,
     },
@@ -194,7 +206,7 @@ const getEventStyle = (
 
   return {
     left: `calc(${dayOffset} + ${EVENT_INSET}px + (${columnWidth}) * ${layout.column})`,
-    top: `calc(${topPercent}% + 5px)`,
+    top: `calc(${topPercent}% + ${EVENT_TOP_OFFSET}px)`,
     width: `calc(${columnWidth} - ${layout.columns > 1 ? 2 : 0}px)`,
     height: `calc(${heightPercent}% - 10px)`,
     minHeight: '26px',
@@ -203,9 +215,16 @@ const getEventStyle = (
 
 const getSnapVisualRect = (snap: ScheduleSnap): ViewportRect => ({
   left: snap.targetRect.left + EVENT_INSET,
-  top: snap.targetRect.top + 5,
+  top: snap.targetRect.top + EVENT_TOP_OFFSET,
   width: Math.max(48, snap.targetRect.width - EVENT_INSET * 2),
   height: Math.max(26, snap.targetRect.height - 10),
+})
+
+const getPhysicsPreviewRect = (clientX: number, clientY: number): ViewportRect => ({
+  left: clientX - PHYSICS_TASK_WIDTH / 2,
+  top: clientY - PHYSICS_TASK_HEIGHT / 2,
+  width: PHYSICS_TASK_WIDTH,
+  height: PHYSICS_TASK_HEIGHT,
 })
 
 const isNearTrash = (
@@ -247,6 +266,7 @@ export function WeeklySchedule({
   const frameRef = useRef<number | null>(null)
   const isDragging = dragState?.mode === 'dragging'
   const draggedEventId = dragState?.event.id ?? null
+  const hasDraggedEventMoved = dragState?.hasMoved ?? false
   const eventLayouts = useMemo(
     () => getOverlapLayouts(events, settings.allowOverlap),
     [events, settings.allowOverlap],
@@ -306,12 +326,31 @@ export function WeeklySchedule({
       }
 
       const distance = Math.hypot(event.clientX - activeDrag.startX, event.clientY - activeDrag.startY)
+      const hasMoved = activeDrag.hasMoved || distance > CLICK_MOVE_THRESHOLD
+      const snap = hasMoved
+        ? getScheduleSnap(
+            scheduleGridRef.current,
+            event.clientX,
+            event.clientY,
+            activeDrag.event.durationMinutes,
+            event.clientY - activeDrag.offsetY - EVENT_TOP_OFFSET,
+          )
+        : null
 
       setDragState({
         ...activeDrag,
-        left: event.clientX - activeDrag.offsetX,
-        top: event.clientY - activeDrag.offsetY,
-        hasMoved: activeDrag.hasMoved || distance > CLICK_MOVE_THRESHOLD,
+        ...(snap
+          ? getSnapVisualRect(snap)
+          : hasMoved
+            ? getPhysicsPreviewRect(event.clientX, event.clientY)
+            : {
+                left: event.clientX - activeDrag.offsetX,
+                top: event.clientY - activeDrag.offsetY,
+                width: activeDrag.sourceWidth,
+                height: activeDrag.sourceHeight,
+              }),
+        hasMoved,
+        isReturningToPhysics: hasMoved && !snap,
       })
       onTrashProximityChange(isNearTrash(trashRef.current, event.clientX, event.clientY))
     }
@@ -346,6 +385,7 @@ export function WeeklySchedule({
         event.clientX,
         event.clientY,
         activeDrag.event.durationMinutes,
+        event.clientY - activeDrag.offsetY - EVENT_TOP_OFFSET,
       )
 
       if (!snap) {
@@ -359,6 +399,7 @@ export function WeeklySchedule({
       setDragState({
         ...activeDrag,
         mode: 'snapping',
+        isReturningToPhysics: false,
       })
 
       frameRef.current = window.requestAnimationFrame(() => {
@@ -366,6 +407,7 @@ export function WeeklySchedule({
           ...activeDrag,
           ...targetRect,
           mode: 'snapping',
+          isReturningToPhysics: false,
         })
       })
 
@@ -415,10 +457,13 @@ export function WeeklySchedule({
         height: rect.height,
         offsetX: pointerEvent.clientX - rect.left,
         offsetY: pointerEvent.clientY - rect.top,
+        sourceWidth: rect.width,
+        sourceHeight: rect.height,
         startX: pointerEvent.clientX,
         startY: pointerEvent.clientY,
         hasMoved: false,
         wasSelected: selectedEventId === event.id,
+        isReturningToPhysics: false,
       })
     },
     [onTrashProximityChange, selectedEventId, trashRef],
@@ -436,143 +481,171 @@ export function WeeklySchedule({
     [onDeleteEvent],
   )
 
-  return (
-    <section
-      ref={scheduleExportRef}
-      className="h-full min-h-0 overflow-hidden rounded-[10px] border border-[#f1ddcb] bg-[#fffaf0]/88 shadow-[0_0_18px_rgba(127,84,45,0.11)] backdrop-blur"
-      data-testid="weekly-schedule"
+  const dragPreview = dragState ? (
+    <button
+      type="button"
+      className="scheduled-event-drag-preview fixed flex touch-none select-none items-center justify-center rounded-[10px] px-2 text-center text-sm font-bold text-white shadow-sm"
+      style={{
+        left: dragState.left,
+        top: dragState.top,
+        width: dragState.width,
+        height: dragState.height,
+        minHeight: 26,
+        zIndex: 1000,
+        pointerEvents: 'none',
+        backgroundColor: dragState.event.color,
+        borderRadius: dragState.isReturningToPhysics ? 8 : 10,
+        transform:
+          dragState.mode === 'dragging' && !dragState.isReturningToPhysics
+            ? 'scale(1.04)'
+            : 'scale(1)',
+        transition:
+          dragState.mode === 'snapping'
+            ? 'left 240ms ease, top 240ms ease, width 240ms ease, height 240ms ease, transform 240ms ease'
+            : 'transform 140ms ease',
+      }}
+      aria-hidden="true"
     >
-      <div className="grid h-full min-h-0 grid-cols-[48px_minmax(0,1fr)] grid-rows-[34px_minmax(0,1fr)] overflow-hidden px-6 pb-5 pt-3">
-        <div />
+      <span className="truncate">{dragState.event.activityName}</span>
+    </button>
+  ) : null
 
-        <div className="grid" style={{ gridTemplateColumns: `repeat(${DAYS.length}, minmax(0, 1fr))` }}>
-          {dayLabels.map((day) => (
-            <div
-              key={day}
-              className="flex items-center justify-center text-xs font-extrabold text-[#575150]"
-            >
-              {day}
-            </div>
-          ))}
-        </div>
+  return (
+    <>
+      <section
+        ref={scheduleExportRef}
+        className="h-full min-h-0 overflow-hidden rounded-[10px] border border-[#f1ddcb] bg-[#fffaf0]/88 shadow-[0_0_18px_rgba(127,84,45,0.11)] backdrop-blur"
+        data-testid="weekly-schedule"
+      >
+        <div className="grid h-full min-h-0 grid-cols-[48px_minmax(0,1fr)] grid-rows-[34px_minmax(0,1fr)] overflow-hidden px-6 pb-5 pt-3">
+          <div />
 
-        <div className="relative">
-          {hourSlots.map((hour, index) => (
-            <div
-              key={hour}
-              className="absolute right-3 whitespace-nowrap text-xs font-extrabold text-[#575150]"
-              style={{
-                top: `${(index / HOUR_COUNT) * 100}%`,
-                transform:
-                  index === 0
-                    ? 'translateY(0)'
-                    : index === HOUR_COUNT
-                      ? 'translateY(-100%)'
-                      : 'translateY(-50%)',
-              }}
-            >
-              {formatHour(hour)}
-            </div>
-          ))}
-        </div>
-
-        <div
-          ref={scheduleGridRef}
-          className="relative overflow-visible bg-transparent"
-          data-testid="schedule-grid"
-        >
-          <div
-            className="absolute inset-0 grid"
-            style={{
-              gridTemplateColumns: `repeat(${DAYS.length}, minmax(0, 1fr))`,
-              gridTemplateRows: `repeat(${HOUR_COUNT}, minmax(0, 1fr))`,
-            }}
-          >
-            {Array.from({ length: DAYS.length * HOUR_COUNT }, (_, index) => (
+          <div className="grid" style={{ gridTemplateColumns: `repeat(${DAYS.length}, minmax(0, 1fr))` }}>
+            {dayLabels.map((day) => (
               <div
-                key={index}
-                className="border-l border-t border-[#efdccc] bg-transparent transition-colors hover:bg-[#fff4dc]/70"
-              />
+                key={day}
+                className="flex items-center justify-center text-xs font-extrabold text-[#575150]"
+              >
+                {day}
+              </div>
             ))}
           </div>
 
-          <div className="pointer-events-none absolute inset-y-0 right-0 w-px bg-[#efdccc]" />
-          <div className="pointer-events-none absolute bottom-0 left-0 right-0 h-px bg-[#efdccc]" />
-
-          {events.map((event) => {
-            const layout = eventLayouts.get(event.id) ?? { column: 0, columns: 1 }
-            const timeLabel = `${formatClock(event.startMinute)} - ${formatClock(getEventEndMinute(event))}`
-            const isSelected = selectedEventId === event.id
-
-            return (
+          <div className="relative">
+            {hourSlots.map((hour, index) => (
               <div
-                key={event.id}
-                className={`scheduled-event-shell absolute min-w-0 ${
-                  isSelected ? 'scheduled-event-selected' : ''
-                } ${deletingEventIds.includes(event.id) ? 'scheduled-event-deleting' : ''}`}
+                key={hour}
+                className="absolute right-3 whitespace-nowrap text-xs font-extrabold text-[#575150]"
                 style={{
-                  ...getEventStyle(event, layout),
-                  opacity: draggedEventId === event.id ? 0 : 1,
+                  top: `${(index / HOUR_COUNT) * 100}%`,
+                  transform:
+                    index === 0
+                      ? 'translateY(0)'
+                      : index === HOUR_COUNT
+                        ? 'translateY(-100%)'
+                        : 'translateY(-50%)',
                 }}
-                data-scheduled-id={event.id}
               >
-                <button
-                  type="button"
-                  className="scheduled-event flex h-full w-full touch-none select-none flex-col items-center justify-center rounded-[10px] px-2 text-center text-sm font-bold leading-tight text-white shadow-sm outline-none transition hover:scale-[1.02] focus-visible:ring-4 focus-visible:ring-[#ffd9c8]"
-                  style={{ backgroundColor: event.color }}
-                  title={`${event.activityName} - ${event.durationLabel}`}
-                  aria-label={`Move ${event.activityName}`}
-                  data-testid="scheduled-event"
-                  onPointerDown={(pointerEvent) => handleEventPointerDown(event, pointerEvent)}
-                >
-                  <span className="max-w-full truncate">{event.activityName}</span>
-                  {settings.showTimeOnBlock ? (
-                    <span className="mt-0.5 max-w-full truncate text-[10px] font-bold opacity-90">
-                      {timeLabel}
-                    </span>
-                  ) : null}
-                </button>
+                {formatHour(hour)}
+              </div>
+            ))}
+          </div>
 
-                {isSelected ? (
+          <div
+            ref={scheduleGridRef}
+            className="relative overflow-visible bg-transparent"
+            data-testid="schedule-grid"
+          >
+            <div
+              className="absolute inset-0 grid"
+              style={{
+                gridTemplateColumns: `repeat(${DAYS.length}, minmax(0, 1fr))`,
+                gridTemplateRows: `repeat(${HOUR_COUNT}, minmax(0, 1fr))`,
+              }}
+            >
+              {Array.from({ length: DAYS.length * HOUR_COUNT }, (_, index) => (
+                <div
+                  key={index}
+                  className="border-l border-t border-[#efdccc] bg-transparent transition-colors hover:bg-[#fff4dc]/70"
+                />
+              ))}
+            </div>
+
+            <div className="pointer-events-none absolute inset-0">
+              {DAYS.map((day, dayIndex) =>
+                snapTickSlots.map((slot) => (
+                  <div
+                    key={`${day}-${slot}`}
+                    className="absolute h-px rounded-full bg-[#e3cbb7]"
+                    style={{
+                      left: `calc(${(dayIndex / DAYS.length) * 100}% + 1px)`,
+                      top: `${(slot / SCHEDULE_SNAP_SLOT_COUNT) * 100}%`,
+                      width: slot % 2 === 0 ? 14 : 9,
+                    }}
+                  />
+                )),
+              )}
+            </div>
+
+            <div className="pointer-events-none absolute inset-y-0 right-0 w-px bg-[#efdccc]" />
+            <div className="pointer-events-none absolute bottom-0 left-0 right-0 h-px bg-[#efdccc]" />
+
+            {events.map((event) => {
+              const layout = eventLayouts.get(event.id) ?? { column: 0, columns: 1 }
+              const timeLabel = `${formatClock(event.startMinute)} - ${formatClock(getEventEndMinute(event))}`
+              const isSelected = selectedEventId === event.id
+
+              return (
+                <div
+                  key={event.id}
+                  className={`scheduled-event-shell absolute min-w-0 ${
+                    isSelected ? 'scheduled-event-selected' : ''
+                  } ${deletingEventIds.includes(event.id) ? 'scheduled-event-deleting' : ''}`}
+                  style={{
+                    ...getEventStyle(event, layout),
+                    opacity: draggedEventId === event.id && hasDraggedEventMoved ? 0 : 1,
+                  }}
+                  data-scheduled-id={event.id}
+                >
                   <button
                     type="button"
-                    className="delete-tab"
+                    className="scheduled-event flex h-full w-full touch-none select-none flex-col items-center justify-center rounded-[10px] px-2 text-center text-sm font-bold leading-tight text-white shadow-sm outline-none transition hover:scale-[1.02] focus-visible:ring-4 focus-visible:ring-[#ffd9c8]"
                     style={{ backgroundColor: event.color }}
-                    aria-label={`Delete ${event.activityName}`}
-                    onClick={() => handleDeleteSelectedEvent(event.id)}
+                    title={`${event.activityName} - ${event.durationLabel}`}
+                    aria-label={`Move ${event.activityName}`}
+                    data-testid="scheduled-event"
+                    onPointerDown={(pointerEvent) => handleEventPointerDown(event, pointerEvent)}
                   >
-                    X
+                    <span className="max-w-full truncate">{event.activityName}</span>
+                    {settings.showTimeOnBlock ? (
+                      <span className="mt-0.5 max-w-full truncate text-[10px] font-bold opacity-90">
+                        {timeLabel}
+                      </span>
+                    ) : null}
                   </button>
-                ) : null}
-              </div>
-            )
-          })}
-        </div>
-      </div>
 
-      {dragState ? (
-        <button
-          type="button"
-          className="scheduled-event fixed z-[80] flex touch-none select-none items-center justify-center rounded-[10px] px-2 text-center text-sm font-bold text-white shadow-sm"
-          style={{
-            left: dragState.left,
-            top: dragState.top,
-            width: dragState.width,
-            height: dragState.height,
-            minHeight: 26,
-            pointerEvents: 'none',
-            backgroundColor: dragState.event.color,
-            transform: dragState.mode === 'dragging' ? 'scale(1.04)' : 'scale(1)',
-            transition:
-              dragState.mode === 'snapping'
-                ? 'left 240ms ease, top 240ms ease, width 240ms ease, height 240ms ease, transform 240ms ease'
-                : 'transform 140ms ease',
-          }}
-          aria-hidden="true"
-        >
-          <span className="truncate">{dragState.event.activityName}</span>
-        </button>
-      ) : null}
-    </section>
+                  {isSelected ? (
+                    <button
+                      type="button"
+                      className="delete-tab"
+                      style={{ backgroundColor: event.color }}
+                      aria-label={`Delete ${event.activityName}`}
+                      onClick={() => handleDeleteSelectedEvent(event.id)}
+                    >
+                      <span className="delete-tab-icon" aria-hidden="true">
+                        <span />
+                        <span />
+                      </span>
+                    </button>
+                  ) : null}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      </section>
+
+      {dragPreview ? createPortal(dragPreview, document.body) : null}
+    </>
   )
 }

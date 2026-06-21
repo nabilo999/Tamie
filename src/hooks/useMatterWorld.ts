@@ -1,9 +1,14 @@
 import Matter from 'matter-js'
 import { RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FactoryLayout, FactoryRect, PhysicsTask, TaskDraft } from '../types/planner'
+import {
+  FactoryLayout,
+  FactoryRect,
+  PHYSICS_TASK_HEIGHT,
+  PHYSICS_TASK_WIDTH,
+  PhysicsTask,
+  TaskDraft,
+} from '../types/planner'
 
-const TASK_WIDTH = 128
-const TASK_HEIGHT = 40
 const WALL_THICKNESS = 80
 
 const clamp = (value: number, min: number, max: number) =>
@@ -254,8 +259,8 @@ export const useMatterWorld = (
 
     const id = createId()
     const spawnX = activeLayout.machine.left + activeLayout.machine.width * 0.14
-    const spawnY = activeLayout.machine.top + activeLayout.machine.height + TASK_HEIGHT / 2 + 12
-    const body = Matter.Bodies.rectangle(spawnX, spawnY, TASK_WIDTH, TASK_HEIGHT, {
+    const spawnY = activeLayout.machine.top + activeLayout.machine.height + PHYSICS_TASK_HEIGHT / 2 + 12
+    const body = Matter.Bodies.rectangle(spawnX, spawnY, PHYSICS_TASK_WIDTH, PHYSICS_TASK_HEIGHT, {
       friction: 0.72,
       frictionAir: 0.025,
       restitution: 0.18,
@@ -276,8 +281,8 @@ export const useMatterWorld = (
       color: draft.color,
       durationMinutes: draft.durationMinutes,
       durationLabel: draft.durationLabel,
-      width: TASK_WIDTH,
-      height: TASK_HEIGHT,
+      width: PHYSICS_TASK_WIDTH,
+      height: PHYSICS_TASK_HEIGHT,
     })
     bodiesRef.current.set(id, body)
     Matter.Composite.add(engine.world, body)
@@ -296,9 +301,9 @@ export const useMatterWorld = (
       }
 
       const id = draft.id ?? createId()
-      const x = clamp(point.x, TASK_WIDTH / 2 + 8, activeLayout.width - TASK_WIDTH / 2 - 8)
-      const y = clamp(point.y, TASK_HEIGHT / 2 + 8, activeLayout.height - TASK_HEIGHT / 2 - 8)
-      const body = Matter.Bodies.rectangle(x, y, TASK_WIDTH, TASK_HEIGHT, {
+      const x = clamp(point.x, PHYSICS_TASK_WIDTH / 2 + 8, activeLayout.width - PHYSICS_TASK_WIDTH / 2 - 8)
+      const y = clamp(point.y, PHYSICS_TASK_HEIGHT / 2 + 8, activeLayout.height - PHYSICS_TASK_HEIGHT / 2 - 8)
+      const body = Matter.Bodies.rectangle(x, y, PHYSICS_TASK_WIDTH, PHYSICS_TASK_HEIGHT, {
         friction: 0.72,
         frictionAir: 0.025,
         restitution: 0.18,
@@ -319,8 +324,8 @@ export const useMatterWorld = (
         color: draft.color,
         durationMinutes: draft.durationMinutes,
         durationLabel: draft.durationLabel,
-        width: TASK_WIDTH,
-        height: TASK_HEIGHT,
+        width: PHYSICS_TASK_WIDTH,
+        height: PHYSICS_TASK_HEIGHT,
       })
       bodiesRef.current.set(id, body)
       Matter.Composite.add(engine.world, body)
@@ -369,8 +374,8 @@ export const useMatterWorld = (
         return
       }
 
-      const x = clamp(point.x, TASK_WIDTH / 2 + 8, activeLayout.width - TASK_WIDTH / 2 - 8)
-      const y = clamp(point.y, TASK_HEIGHT / 2 + 8, activeLayout.height - TASK_HEIGHT / 2 - 8)
+      const x = clamp(point.x, PHYSICS_TASK_WIDTH / 2 + 8, activeLayout.width - PHYSICS_TASK_WIDTH / 2 - 8)
+      const y = clamp(point.y, PHYSICS_TASK_HEIGHT / 2 + 8, activeLayout.height - PHYSICS_TASK_HEIGHT / 2 - 8)
 
       Matter.Body.setPosition(body, { x, y })
       Matter.Body.setStatic(body, false)

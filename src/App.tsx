@@ -18,6 +18,7 @@ import {
   PhysicsTask,
   ScheduledEvent,
   ScheduleSnap,
+  SCHEDULE_SNAP_SLOT_COUNT,
   START_HOUR,
   TaskDraft,
   TOTAL_SCHEDULE_MINUTES,
@@ -201,6 +202,23 @@ const buildScheduleExportElement = (events: ScheduledEvent[], settings: PlannerS
     line.style.height = `${gridHeight}px`
     line.style.background = '#efdccc'
     shell.appendChild(line)
+  })
+
+  DAYS.forEach((_, dayIndex) => {
+    Array.from({ length: SCHEDULE_SNAP_SLOT_COUNT - 1 }, (_, index) => index + 1)
+      .filter((slot) => slot % 4 !== 0)
+      .forEach((slot) => {
+        const tick = document.createElement('div')
+
+        tick.style.position = 'absolute'
+        tick.style.left = `${gridLeft + dayIndex * dayWidth + 1}px`
+        tick.style.top = `${gridTop + (slot / SCHEDULE_SNAP_SLOT_COUNT) * gridHeight}px`
+        tick.style.width = slot % 2 === 0 ? '16px' : '10px'
+        tick.style.height = '1px'
+        tick.style.background = '#e3cbb7'
+        tick.style.borderRadius = '999px'
+        shell.appendChild(tick)
+      })
   })
 
   const rightLine = document.createElement('div')

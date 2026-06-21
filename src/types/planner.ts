@@ -12,8 +12,12 @@ export const START_HOUR = 8
 export const END_HOUR = 22
 export const HOUR_COUNT = END_HOUR - START_HOUR
 export const TOTAL_SCHEDULE_MINUTES = HOUR_COUNT * 60
+export const SNAP_INTERVAL_MINUTES = 15
+export const SCHEDULE_SNAP_SLOT_COUNT = TOTAL_SCHEDULE_MINUTES / SNAP_INTERVAL_MINUTES
 export const MIN_DURATION_MINUTES = 10
 export const MAX_DURATION_MINUTES = TOTAL_SCHEDULE_MINUTES
+export const PHYSICS_TASK_WIDTH = 128
+export const PHYSICS_TASK_HEIGHT = 40
 
 export type DayName = (typeof DAYS)[number]
 
@@ -80,6 +84,20 @@ export const formatHour = (hour: number) => {
   const hour12 = normalized % 12 === 0 ? 12 : normalized % 12
 
   return `${hour12} ${suffix}`
+}
+
+export const getMaxScheduleStartOffset = (durationMinutes: number) =>
+  Math.max(
+    0,
+    Math.floor((TOTAL_SCHEDULE_MINUTES - durationMinutes) / SNAP_INTERVAL_MINUTES) *
+      SNAP_INTERVAL_MINUTES,
+  )
+
+export const snapScheduleStartOffset = (offsetMinutes: number, durationMinutes: number) => {
+  const maxStartOffset = getMaxScheduleStartOffset(durationMinutes)
+  const clampedOffset = Math.min(Math.max(offsetMinutes, 0), maxStartOffset)
+
+  return Math.round(clampedOffset / SNAP_INTERVAL_MINUTES) * SNAP_INTERVAL_MINUTES
 }
 
 export const formatDurationLabel = (minutes: number) => {
