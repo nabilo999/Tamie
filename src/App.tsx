@@ -234,8 +234,8 @@ const buildScheduleExportElement = (events: ScheduledEvent[], settings: PlannerS
   events.forEach((event) => {
     const layout = layouts.get(event.id) ?? { column: 0, columns: 1 }
     const columnWidth = (dayWidth - eventInset * 2) / layout.columns
-    const eventTop = gridTop + ((event.startMinute - START_HOUR * 60) / TOTAL_SCHEDULE_MINUTES) * gridHeight + 7
-    const eventHeight = Math.max(30, (event.durationMinutes / TOTAL_SCHEDULE_MINUTES) * gridHeight - 14)
+    const eventTop = gridTop + ((event.startMinute - START_HOUR * 60) / TOTAL_SCHEDULE_MINUTES) * gridHeight
+    const eventHeight = (event.durationMinutes / TOTAL_SCHEDULE_MINUTES) * gridHeight
     const eventLeft = gridLeft + event.dayIndex * dayWidth + eventInset + columnWidth * layout.column
     const eventWidth = Math.max(44, columnWidth - (layout.columns > 1 ? 4 : 0))
     const block = document.createElement('div')
@@ -252,23 +252,23 @@ const buildScheduleExportElement = (events: ScheduledEvent[], settings: PlannerS
     block.style.alignItems = 'center'
     block.style.justifyContent = 'center'
     block.style.overflow = 'hidden'
-    block.style.borderRadius = '14px'
+    block.style.borderRadius = event.durationMinutes <= 15 ? '5px' : event.durationMinutes <= 30 ? '6px' : event.durationMinutes <= 45 ? '8px' : '14px'
     block.style.background = event.color
-    block.style.padding = `${eventHeight < 42 ? 4 : 8}px`
+    block.style.padding = `${eventHeight < 24 ? 2 : eventHeight < 42 ? 4 : 8}px`
     block.style.color = '#ffffff'
     block.style.textAlign = 'center'
     block.style.boxShadow = '0 2px 6px rgba(86, 58, 39, 0.14)'
 
     name.textContent = event.activityName
     name.style.maxWidth = '100%'
-    name.style.fontSize = `${Math.max(9, Math.min(17, eventHeight / (settings.showTimeOnBlock ? 3.4 : 2.3)))}px`
+    name.style.fontSize = `${Math.max(8, Math.min(17, eventHeight / (settings.showTimeOnBlock ? 3.4 : 2.3)))}px`
     name.style.fontWeight = '800'
     name.style.lineHeight = '1.12'
     name.style.overflowWrap = 'anywhere'
     name.style.wordBreak = 'break-word'
     block.appendChild(name)
 
-    if (settings.showTimeOnBlock && eventHeight >= 36) {
+    if (settings.showTimeOnBlock && eventHeight >= 20) {
       const time = document.createElement('div')
 
       time.textContent = `${formatExportClock(event.startMinute)} - ${formatExportClock(getEventEndMinute(event))}`

@@ -24,6 +24,7 @@ import {
   ViewportRect,
   snapScheduleStartOffset,
 } from '../types/planner'
+import expandIcon from '../assets/expand.png'
 
 type WeeklyScheduleProps = {
   events: ScheduledEvent[]
@@ -62,8 +63,8 @@ const hourSlots = Array.from({ length: HOUR_COUNT + 1 }, (_, index) => START_HOU
 const snapTickSlots = Array.from({ length: SCHEDULE_SNAP_SLOT_COUNT - 1 }, (_, index) => index + 1)
   .filter((slot) => slot % 4 !== 0)
 const dayLabels = DAYS.map((day) => day.slice(0, 3).toUpperCase())
-const EVENT_INSET = 6
-const EVENT_TOP_OFFSET = 5
+const EVENT_HORIZONTAL_INSET = 6
+const EVENT_COLUMN_GAP = 2
 const CLICK_MOVE_THRESHOLD = 6
 
 const clamp = (value: number, min: number, max: number) =>
@@ -202,22 +203,21 @@ const getEventStyle = (
   const topPercent = ((event.startMinute - START_HOUR * 60) / TOTAL_SCHEDULE_MINUTES) * 100
   const heightPercent = (event.durationMinutes / TOTAL_SCHEDULE_MINUTES) * 100
   const dayOffset = `(${event.dayIndex} * 100% / ${DAYS.length})`
-  const columnWidth = `(100% / ${DAYS.length} - ${EVENT_INSET * 2}px) / ${layout.columns}`
+  const columnWidth = `(100% / ${DAYS.length} - ${EVENT_HORIZONTAL_INSET * 2}px) / ${layout.columns}`
 
   return {
-    left: `calc(${dayOffset} + ${EVENT_INSET}px + (${columnWidth}) * ${layout.column})`,
-    top: `calc(${topPercent}% + ${EVENT_TOP_OFFSET}px)`,
-    width: `calc(${columnWidth} - ${layout.columns > 1 ? 2 : 0}px)`,
-    height: `calc(${heightPercent}% - 10px)`,
-    minHeight: '26px',
+    left: `calc(${dayOffset} + ${EVENT_HORIZONTAL_INSET}px + (${columnWidth}) * ${layout.column})`,
+    top: `${topPercent}%`,
+    width: `calc(${columnWidth} - ${layout.columns > 1 ? EVENT_COLUMN_GAP : 0}px)`,
+    height: `${heightPercent}%`,
   }
 }
 
 const getSnapVisualRect = (snap: ScheduleSnap): ViewportRect => ({
-  left: snap.targetRect.left + EVENT_INSET,
-  top: snap.targetRect.top + EVENT_TOP_OFFSET,
-  width: Math.max(48, snap.targetRect.width - EVENT_INSET * 2),
-  height: Math.max(26, snap.targetRect.height - 10),
+  left: snap.targetRect.left + EVENT_HORIZONTAL_INSET,
+  top: snap.targetRect.top,
+  width: Math.max(48, snap.targetRect.width - EVENT_HORIZONTAL_INSET * 2),
+  height: snap.targetRect.height,
 })
 
 const getPhysicsPreviewRect = (clientX: number, clientY: number): ViewportRect => ({
@@ -247,6 +247,22 @@ const isNearTrash = (
   )
 }
 
+const getEventDensityClass = (event: ScheduledEvent) => {
+  if (event.durationMinutes <= 15) {
+    return 'scheduled-event--quarter'
+  }
+
+  if (event.durationMinutes <= 30) {
+    return 'scheduled-event--half'
+  }
+
+  if (event.durationMinutes <= 45) {
+    return 'scheduled-event--three-quarter'
+  }
+
+  return ''
+}
+
 export function WeeklySchedule({
   events,
   scheduleGridRef,
@@ -258,9 +274,12 @@ export function WeeklySchedule({
   onDeleteEvent,
   onTrashProximityChange,
 }: WeeklyScheduleProps) {
+  const [isExpanded, setIsExpanded] = useState(false)
   const [dragState, setDragState] = useState<ScheduledDragState | null>(null)
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null)
   const [deletingEventIds, setDeletingEventIds] = useState<string[]>([])
+  const regularGridRef = useRef<HTMLDivElement | null>(null)
+  const expandedGridRef = useRef<HTMLDivElement | null>(null)
   const dragStateRef = useRef<ScheduledDragState | null>(null)
   const snapTimerRef = useRef<number | null>(null)
   const frameRef = useRef<number | null>(null)
@@ -272,9 +291,55 @@ export function WeeklySchedule({
     [events, settings.allowOverlap],
   )
 
+  const syncSharedScheduleGridRef = useCallback(() => {
+    scheduleGridRef.current = expandedGridRef.current ?? regularGridRef.current
+  }, [scheduleGridRef])
+
+  const setRegularGridRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      regularGridRef.current = node
+      syncSharedScheduleGridRef()
+    },
+    [syncSharedScheduleGridRef],
+  )
+
+  const setExpandedGridRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      expandedGridRef.current = node
+      syncSharedScheduleGridRef()
+    },
+    [syncSharedScheduleGridRef],
+  )
+
+  const getActiveScheduleGrid = useCallback(
+    () => expandedGridRef.current ?? regularGridRef.current,
+    [],
+  )
+
   useEffect(() => {
     dragStateRef.current = dragState
   }, [dragState])
+
+  useEffect(() => {
+    if (!isExpanded) {
+      return undefined
+    }
+
+    const previousOverflow = document.body.style.overflow
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsExpanded(false)
+      }
+    }
+
+    document.body.style.overflow = 'hidden'
+    window.addEventListener('keydown', handleKeyDown)
+
+    return () => {
+      document.body.style.overflow = previousOverflow
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [isExpanded])
 
   useEffect(
     () => () => {
@@ -329,30 +394,35 @@ export function WeeklySchedule({
       const hasMoved = activeDrag.hasMoved || distance > CLICK_MOVE_THRESHOLD
       const snap = hasMoved
         ? getScheduleSnap(
-            scheduleGridRef.current,
+            getActiveScheduleGrid(),
             event.clientX,
             event.clientY,
             activeDrag.event.durationMinutes,
-            event.clientY - activeDrag.offsetY - EVENT_TOP_OFFSET,
+            event.clientY - activeDrag.offsetY,
           )
         : null
+      const sourceRect = {
+        left: event.clientX - activeDrag.offsetX,
+        top: event.clientY - activeDrag.offsetY,
+        width: activeDrag.sourceWidth,
+        height: activeDrag.sourceHeight,
+      }
 
       setDragState({
         ...activeDrag,
         ...(snap
           ? getSnapVisualRect(snap)
           : hasMoved
-            ? getPhysicsPreviewRect(event.clientX, event.clientY)
-            : {
-                left: event.clientX - activeDrag.offsetX,
-                top: event.clientY - activeDrag.offsetY,
-                width: activeDrag.sourceWidth,
-                height: activeDrag.sourceHeight,
-              }),
+            ? isExpanded
+              ? sourceRect
+              : getPhysicsPreviewRect(event.clientX, event.clientY)
+            : sourceRect),
         hasMoved,
-        isReturningToPhysics: hasMoved && !snap,
+        isReturningToPhysics: hasMoved && !snap && !isExpanded,
       })
-      onTrashProximityChange(isNearTrash(trashRef.current, event.clientX, event.clientY))
+      onTrashProximityChange(
+        !isExpanded && isNearTrash(trashRef.current, event.clientX, event.clientY),
+      )
     }
 
     const handlePointerUp = (event: globalThis.PointerEvent) => {
@@ -373,7 +443,7 @@ export function WeeklySchedule({
         return
       }
 
-      if (isNearTrash(trashRef.current, event.clientX, event.clientY)) {
+      if (!isExpanded && isNearTrash(trashRef.current, event.clientX, event.clientY)) {
         setSelectedEventId(null)
         setDragState(null)
         onDeleteEvent(activeDrag.event.id)
@@ -381,16 +451,20 @@ export function WeeklySchedule({
       }
 
       const snap = getScheduleSnap(
-        scheduleGridRef.current,
+        getActiveScheduleGrid(),
         event.clientX,
         event.clientY,
         activeDrag.event.durationMinutes,
-        event.clientY - activeDrag.offsetY - EVENT_TOP_OFFSET,
+        event.clientY - activeDrag.offsetY,
       )
 
       if (!snap) {
-        onReturnEventToPhysics(activeDrag.event, event.clientX, event.clientY)
         setDragState(null)
+
+        if (!isExpanded) {
+          onReturnEventToPhysics(activeDrag.event, event.clientX, event.clientY)
+        }
+
         return
       }
 
@@ -426,12 +500,13 @@ export function WeeklySchedule({
       window.removeEventListener('pointerup', handlePointerUp)
     }
   }, [
+    getActiveScheduleGrid,
+    isExpanded,
     isDragging,
     onDeleteEvent,
     onMoveEvent,
     onReturnEventToPhysics,
     onTrashProximityChange,
-    scheduleGridRef,
     trashRef,
   ])
 
@@ -446,7 +521,9 @@ export function WeeklySchedule({
       pointerEvent.preventDefault()
       pointerEvent.currentTarget.setPointerCapture(pointerEvent.pointerId)
       setSelectedEventId(null)
-      onTrashProximityChange(isNearTrash(trashRef.current, pointerEvent.clientX, pointerEvent.clientY))
+      onTrashProximityChange(
+        !isExpanded && isNearTrash(trashRef.current, pointerEvent.clientX, pointerEvent.clientY),
+      )
 
       setDragState({
         event,
@@ -466,7 +543,7 @@ export function WeeklySchedule({
         isReturningToPhysics: false,
       })
     },
-    [onTrashProximityChange, selectedEventId, trashRef],
+    [isExpanded, onTrashProximityChange, selectedEventId, trashRef],
   )
 
   const handleDeleteSelectedEvent = useCallback(
@@ -484,13 +561,12 @@ export function WeeklySchedule({
   const dragPreview = dragState ? (
     <button
       type="button"
-      className="scheduled-event-drag-preview fixed flex touch-none select-none items-center justify-center rounded-[10px] px-2 text-center text-sm font-bold text-white shadow-sm"
+      className={`scheduled-event-drag-preview fixed flex touch-none select-none items-center justify-center rounded-[10px] px-2 text-center text-sm font-bold text-white shadow-sm ${getEventDensityClass(dragState.event)}`}
       style={{
         left: dragState.left,
         top: dragState.top,
         width: dragState.width,
         height: dragState.height,
-        minHeight: 26,
         zIndex: 1000,
         pointerEvents: 'none',
         backgroundColor: dragState.event.color,
@@ -510,14 +586,20 @@ export function WeeklySchedule({
     </button>
   ) : null
 
-  return (
-    <>
+  const renderScheduleSurface = (surface: 'regular' | 'expanded') => {
+    const isExpandedSurface = surface === 'expanded'
+
+    return (
       <section
-        ref={scheduleExportRef}
-        className="h-full min-h-0 overflow-hidden rounded-[10px] border border-[#f1ddcb] bg-[#fffaf0]/88 shadow-[0_0_18px_rgba(127,84,45,0.11)] backdrop-blur"
-        data-testid="weekly-schedule"
+        ref={isExpandedSurface ? undefined : scheduleExportRef}
+        className="relative h-full min-h-0 overflow-hidden rounded-[10px] border border-[#f1ddcb] bg-[#fffaf0]/88 shadow-[0_0_18px_rgba(127,84,45,0.11)] backdrop-blur"
+        data-testid={isExpandedSurface ? 'expanded-weekly-schedule' : 'weekly-schedule'}
       >
-        <div className="grid h-full min-h-0 grid-cols-[48px_minmax(0,1fr)] grid-rows-[34px_minmax(0,1fr)] overflow-hidden px-6 pb-5 pt-3">
+        <div
+          className={`grid h-full min-h-0 grid-cols-[48px_minmax(0,1fr)] grid-rows-[34px_minmax(0,1fr)] overflow-hidden ${
+            isExpandedSurface ? 'px-4 pb-4 pt-4 sm:px-6 sm:pb-6 sm:pt-5' : 'px-6 pb-5 pt-3'
+          }`}
+        >
           <div />
 
           <div className="grid" style={{ gridTemplateColumns: `repeat(${DAYS.length}, minmax(0, 1fr))` }}>
@@ -552,9 +634,9 @@ export function WeeklySchedule({
           </div>
 
           <div
-            ref={scheduleGridRef}
+            ref={isExpandedSurface ? setExpandedGridRef : setRegularGridRef}
             className="relative overflow-visible bg-transparent"
-            data-testid="schedule-grid"
+            data-testid={isExpandedSurface ? 'expanded-schedule-grid' : 'schedule-grid'}
           >
             <div
               className="absolute inset-0 grid"
@@ -609,7 +691,7 @@ export function WeeklySchedule({
                 >
                   <button
                     type="button"
-                    className="scheduled-event flex h-full w-full touch-none select-none flex-col items-center justify-center rounded-[10px] px-2 text-center text-sm font-bold leading-tight text-white shadow-sm outline-none transition hover:scale-[1.02] focus-visible:ring-4 focus-visible:ring-[#ffd9c8]"
+                    className={`scheduled-event flex h-full w-full touch-none select-none flex-col items-center justify-center rounded-[10px] px-2 text-center text-sm font-bold leading-tight text-white shadow-sm outline-none transition hover:scale-[1.02] focus-visible:ring-4 focus-visible:ring-[#ffd9c8] ${getEventDensityClass(event)}`}
                     style={{ backgroundColor: event.color }}
                     title={`${event.activityName} - ${event.durationLabel}`}
                     aria-label={`Move ${event.activityName}`}
@@ -618,7 +700,7 @@ export function WeeklySchedule({
                   >
                     <span className="max-w-full truncate">{event.activityName}</span>
                     {settings.showTimeOnBlock ? (
-                      <span className="mt-0.5 max-w-full truncate text-[10px] font-bold opacity-90">
+                      <span className="scheduled-event-time mt-0.5 max-w-full truncate text-[10px] font-bold opacity-90">
                         {timeLabel}
                       </span>
                     ) : null}
@@ -643,7 +725,48 @@ export function WeeklySchedule({
             })}
           </div>
         </div>
+
+        {!isExpandedSurface ? (
+          <button
+            type="button"
+            className="schedule-expand-button absolute bottom-3 right-3 z-30 grid h-12 w-12 place-items-center rounded-lg border border-[#ead5c4] bg-white/90 p-2 shadow-[0_8px_18px_rgba(83,58,42,0.18)] transition hover:-translate-y-0.5 hover:bg-white focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#ffd9c8]"
+            aria-label="Expand schedule"
+            onClick={() => setIsExpanded(true)}
+          >
+            <img className="h-full w-full object-contain" src={expandIcon} alt="" aria-hidden="true" />
+          </button>
+        ) : null}
       </section>
+    )
+  }
+
+  return (
+    <>
+      {renderScheduleSurface('regular')}
+
+      {isExpanded
+        ? createPortal(
+            <div
+              className="fixed inset-0 z-[110] flex items-center justify-center bg-[#3f3028]/35 p-3 backdrop-blur-sm sm:p-4"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Expanded weekly schedule"
+            >
+              <div className="relative h-[calc(100vh-24px)] w-[calc(100vw-24px)] max-w-[1680px] sm:h-[calc(100vh-32px)] sm:w-[calc(100vw-32px)]">
+                {renderScheduleSurface('expanded')}
+                <button
+                  type="button"
+                  className="absolute right-3 top-3 z-40 grid h-9 w-9 place-items-center rounded-md border border-[#ead5c4] bg-white/95 text-lg font-extrabold leading-none text-[#5b514b] shadow-[0_8px_18px_rgba(83,58,42,0.14)] transition hover:bg-white focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#ffd9c8]"
+                  aria-label="Close expanded schedule"
+                  onClick={() => setIsExpanded(false)}
+                >
+                  x
+                </button>
+              </div>
+            </div>,
+            document.body,
+          )
+        : null}
 
       {dragPreview ? createPortal(dragPreview, document.body) : null}
     </>

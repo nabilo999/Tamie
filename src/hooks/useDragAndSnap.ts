@@ -12,7 +12,7 @@ import {
 const clamp = (value: number, min: number, max: number) =>
   Math.min(Math.max(value, min), max)
 
-const SNAP_PREVIEW_INSET = 6
+const SNAP_PREVIEW_HORIZONTAL_INSET = 6
 
 type DragMode = 'dragging' | 'snapping'
 
@@ -81,10 +81,10 @@ const getScheduleSnap = (
 
 const getSnapVisualRect = (snap: ScheduleSnap): ViewportRect => {
   return {
-    left: snap.targetRect.left + SNAP_PREVIEW_INSET,
-    top: snap.targetRect.top + SNAP_PREVIEW_INSET,
-    width: Math.max(48, snap.targetRect.width - SNAP_PREVIEW_INSET * 2),
-    height: Math.max(32, snap.targetRect.height - SNAP_PREVIEW_INSET * 2),
+    left: snap.targetRect.left + SNAP_PREVIEW_HORIZONTAL_INSET,
+    top: snap.targetRect.top,
+    width: Math.max(48, snap.targetRect.width - SNAP_PREVIEW_HORIZONTAL_INSET * 2),
+    height: snap.targetRect.height,
   }
 }
 
@@ -182,7 +182,7 @@ export const useDragAndSnap = ({
         event.clientX,
         event.clientY,
         blockRef.current.durationMinutes,
-        event.clientY - activeVisual.offsetY - SNAP_PREVIEW_INSET,
+        event.clientY - activeVisual.offsetY,
       )
 
       setVisual({
@@ -220,7 +220,7 @@ export const useDragAndSnap = ({
         event.clientX,
         event.clientY,
         blockRef.current.durationMinutes,
-        event.clientY - activeVisual.offsetY - SNAP_PREVIEW_INSET,
+        event.clientY - activeVisual.offsetY,
       )
 
       if (!snap) {
