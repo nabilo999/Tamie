@@ -592,7 +592,9 @@ export function WeeklySchedule({
     return (
       <section
         ref={isExpandedSurface ? undefined : scheduleExportRef}
-        className="relative h-full min-h-0 overflow-hidden rounded-[10px] border border-[#f1ddcb] bg-[#fffaf0]/88 shadow-[0_0_18px_rgba(127,84,45,0.11)] backdrop-blur"
+        className={`weekly-schedule-surface relative h-full min-h-0 overflow-hidden rounded-[10px] border border-[#f1ddcb] bg-[#fffaf0]/88 shadow-[0_0_18px_rgba(127,84,45,0.11)] backdrop-blur ${
+          isExpandedSurface ? 'weekly-schedule-surface--expanded' : ''
+        }`}
         data-testid={isExpandedSurface ? 'expanded-weekly-schedule' : 'weekly-schedule'}
       >
         <div
@@ -606,7 +608,7 @@ export function WeeklySchedule({
             {dayLabels.map((day) => (
               <div
                 key={day}
-                className="flex items-center justify-center text-xs font-extrabold text-[#575150]"
+                className="schedule-day-label flex items-center justify-center text-xs font-extrabold text-[#575150]"
               >
                 {day}
               </div>
@@ -617,7 +619,7 @@ export function WeeklySchedule({
             {hourSlots.map((hour, index) => (
               <div
                 key={hour}
-                className="absolute right-3 whitespace-nowrap text-xs font-extrabold text-[#575150]"
+                className="schedule-hour-label absolute right-3 whitespace-nowrap text-xs font-extrabold text-[#575150]"
                 style={{
                   top: `${(index / HOUR_COUNT) * 100}%`,
                   transform:
@@ -729,7 +731,7 @@ export function WeeklySchedule({
         {!isExpandedSurface ? (
           <button
             type="button"
-            className="schedule-expand-button absolute bottom-3 right-3 z-30 grid h-12 w-12 place-items-center rounded-lg border border-[#ead5c4] bg-white/90 p-2 shadow-[0_8px_18px_rgba(83,58,42,0.18)] transition hover:-translate-y-0.5 hover:bg-white focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#ffd9c8]"
+            className="schedule-expand-button absolute bottom-0 right-0 z-30 grid h-6 w-6 place-items-center p-0 transition hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffd9c8]"
             aria-label="Expand schedule"
             onClick={() => setIsExpanded(true)}
           >
@@ -747,21 +749,17 @@ export function WeeklySchedule({
       {isExpanded
         ? createPortal(
             <div
-              className="fixed inset-0 z-[110] flex items-center justify-center bg-[#3f3028]/35 p-3 backdrop-blur-sm sm:p-4"
+              className="fixed inset-0 z-[110] flex items-center justify-center bg-[#2f2924]/35 p-3 sm:p-4"
               role="dialog"
               aria-modal="true"
               aria-label="Expanded weekly schedule"
+              onClick={() => setIsExpanded(false)}
             >
-              <div className="relative h-[calc(100vh-24px)] w-[calc(100vw-24px)] max-w-[1680px] sm:h-[calc(100vh-32px)] sm:w-[calc(100vw-32px)]">
+              <div
+                className="relative h-[min(86vh,624px)] min-h-[430px] w-[min(94vw,1288px)]"
+                onClick={(event) => event.stopPropagation()}
+              >
                 {renderScheduleSurface('expanded')}
-                <button
-                  type="button"
-                  className="absolute right-3 top-3 z-40 grid h-9 w-9 place-items-center rounded-md border border-[#ead5c4] bg-white/95 text-lg font-extrabold leading-none text-[#5b514b] shadow-[0_8px_18px_rgba(83,58,42,0.14)] transition hover:bg-white focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#ffd9c8]"
-                  aria-label="Close expanded schedule"
-                  onClick={() => setIsExpanded(false)}
-                >
-                  x
-                </button>
               </div>
             </div>,
             document.body,

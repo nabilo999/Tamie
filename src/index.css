@@ -165,8 +165,60 @@ input {
   margin-top: 1px !important;
 }
 
+.weekly-schedule-surface--expanded {
+  border-radius: 24px;
+  background: rgba(255, 250, 240, 0.95);
+  box-shadow:
+    10px 14px 0 rgba(103, 82, 66, 0.18),
+    0 22px 44px rgba(71, 48, 34, 0.2);
+}
+
+.weekly-schedule-surface--expanded > div {
+  grid-template-columns: 66px minmax(0, 1fr) !important;
+  grid-template-rows: 44px minmax(0, 1fr) !important;
+  padding: 22px 34px 28px 28px !important;
+}
+
+.weekly-schedule-surface--expanded .schedule-day-label {
+  font-size: 14px !important;
+  letter-spacing: 0;
+}
+
+.weekly-schedule-surface--expanded .schedule-hour-label {
+  font-size: 16px !important;
+  right: 18px !important;
+}
+
+.weekly-schedule-surface--expanded .scheduled-event:not(.scheduled-event--quarter):not(.scheduled-event--half):not(.scheduled-event--three-quarter) {
+  border-radius: 10px;
+  font-size: 15px !important;
+}
+
+.weekly-schedule-surface--expanded .scheduled-event--quarter {
+  font-size: 9px !important;
+}
+
+.weekly-schedule-surface--expanded .scheduled-event--half {
+  font-size: 11px !important;
+}
+
+.weekly-schedule-surface--expanded .scheduled-event--three-quarter {
+  font-size: 12px !important;
+}
+
+.schedule-expand-button {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
 .schedule-expand-button img {
-  opacity: 0.78;
+  opacity: 0.72;
+}
+
+.schedule-expand-button:hover img {
+  opacity: 0.9;
 }
 
 .scheduled-event-shell {
