@@ -80,6 +80,7 @@ export type MatterWorldControls = {
 
 export const useMatterWorld = (
   factoryRef: RefObject<HTMLDivElement | null>,
+  isFactoryVisible = true,
 ): MatterWorldControls => {
   const engineRef = useRef<Matter.Engine | null>(null)
   const runnerRef = useRef<Matter.Runner | null>(null)
@@ -117,6 +118,10 @@ export const useMatterWorld = (
   }, [])
 
   useEffect(() => {
+    if (!isFactoryVisible) {
+      return undefined
+    }
+
     const factoryElement = factoryRef.current
 
     if (!factoryElement) {
@@ -136,7 +141,7 @@ export const useMatterWorld = (
     observer.observe(factoryElement)
 
     return () => observer.disconnect()
-  }, [factoryRef])
+  }, [factoryRef, isFactoryVisible])
 
   useEffect(() => {
     const engine = engineRef.current

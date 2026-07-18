@@ -30,6 +30,8 @@ This is a living idea board for turning Tamie from a working MVP into a polished
 
 - [ ] **Month and date-range overview** - Add a higher-level view that shows saved schedules, dated plans, and upcoming planned ranges. This would help users see how their week plans, travel plans, and special schedules relate to real calendar time.
 
+- [ ] **addition of one time events** - A one time event being added to your schedule on a date you set, lets say you learn about a networking event and you want to add it your calendar so instead of going through the hassle of google cal or outlook you just set it through our app 
+
 ## Motion, Feel, and Polish
 
 - [ ] **Smooth animation pass** - Improve the current dragging, snapping, shaking, and landing animations so the whole app feels smooth as butter. Blocks should glide, settle softly, and respond without jank or rugged transitions.

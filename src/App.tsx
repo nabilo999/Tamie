@@ -8,6 +8,7 @@ import trashCanImage from './assets/trashcan.png'
 import trashCanLidImage from './assets/trashcan_lid.png'
 import { BlockBuilder } from './components/BlockBuilder'
 import { FactoryArea } from './components/FactoryArea'
+import { LandingPage } from './components/LandingPage'
 import { WeeklySchedule } from './components/WeeklySchedule'
 import { useMatterWorld } from './hooks/useMatterWorld'
 import {
@@ -294,7 +295,6 @@ function App() {
   const factoryRef = useRef<HTMLDivElement | null>(null)
   const trashRef = useRef<HTMLDivElement | null>(null)
   const manufactureTimersRef = useRef<number[]>([])
-  const physics = useMatterWorld(factoryRef)
 
   const [scheduledEvents, setScheduledEvents] = useState<ScheduledEvent[]>([])
   const [machineActive, setMachineActive] = useState(false)
@@ -308,6 +308,8 @@ function App() {
     window.location.pathname.includes('/auth/google/callback') ||
     window.location.pathname.includes('/auth/outlook/callback'),
   )
+  const [activeScreen, setActiveScreen] = useState<'landing' | 'planner'>('landing')
+  const physics = useMatterWorld(factoryRef, activeScreen === 'planner')
   const [settings, setSettings] = useState<PlannerSettings>({
     showTimeOnBlock: false,
     allowOverlap: false,
@@ -521,6 +523,10 @@ function App() {
     )
   }
 
+  if (activeScreen === 'landing') {
+    return <LandingPage onCreateSchedule={() => setActiveScreen('planner')} />
+  }
+
   return (
     <main className="h-screen w-screen overflow-auto bg-[#fff0e4] text-planner-ink lg:overflow-hidden">
       <div className="flex min-h-full flex-col gap-4 p-3 lg:relative lg:block lg:h-full lg:p-0">
@@ -538,6 +544,13 @@ function App() {
           />
         </div>
         <div className="flex gap-1 lg:absolute lg:right-0 lg:top-0 lg:z-40 lg:h-10 lg:w-[31.1%]">
+          <button
+            type="button"
+            className="flex flex-1 items-center justify-center gap-2 bg-white/80 px-3 text-sm font-semibold text-[#3f3c3b] shadow-sm transition hover:bg-white"
+            onClick={() => setActiveScreen('landing')}
+          >
+            Home
+          </button>
           <button
             type="button"
             className="flex flex-1 items-center justify-center gap-2 bg-white/80 px-3 text-sm font-semibold text-[#3f3c3b] shadow-sm transition hover:bg-white"
