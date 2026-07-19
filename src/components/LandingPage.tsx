@@ -35,53 +35,67 @@ const conveyorBlocks: ConveyorBlock[] = [
 const actionCards: ActionCard[] = [
   {
     label: 'Add a One-Time Event',
-    color: '#ffae32',
+    color: '#ff8616',
     placement: 'landing-action--add-event',
-    rotate: '-6deg',
+    rotate: '-4deg',
     delay: '-1.1s',
   },
   {
     label: 'Create a New Schedule',
-    color: '#ff7163',
+    color: '#ff665f',
     placement: 'landing-action--new-schedule',
-    rotate: '-1.5deg',
+    rotate: '0deg',
     delay: '-0.3s',
     primary: true,
   },
   {
     label: 'Create a Template',
-    color: '#9b80d9',
+    color: '#9271d9',
     placement: 'landing-action--template',
-    rotate: '6deg',
+    rotate: '1deg',
     delay: '-1.7s',
   },
   {
-    label: 'Search in Community',
-    color: '#3f9ee7',
-    placement: 'landing-action--search',
-    rotate: '-7deg',
+    label: 'Create an Itinerary',
+    color: '#18b8b5',
+    placement: 'landing-action--itinerary',
+    rotate: '5deg',
     delay: '-2.1s',
   },
   {
-    label: 'Community Designs',
-    color: '#ef6fa8',
-    placement: 'landing-action--community',
+    label: 'View Schedules',
+    color: '#168fe8',
+    placement: 'landing-action--view-schedules',
     rotate: '-3deg',
+    delay: '-1.6s',
+  },
+  {
+    label: 'Community Designs',
+    color: '#e85b9f',
+    placement: 'landing-action--community',
+    rotate: '2deg',
     delay: '-0.7s',
   },
   {
-    label: 'My Profile',
-    color: '#57bd6a',
-    placement: 'landing-action--profile',
-    rotate: '8deg',
-    delay: '-1.4s',
+    label: 'Settings',
+    color: '#df3f73',
+    placement: 'landing-action--settings',
+    rotate: '6deg',
+    delay: '-2.5s',
   },
   {
-    label: 'Settings',
-    color: '#ff7060',
-    placement: 'landing-action--settings',
-    rotate: '7deg',
-    delay: '-2.5s',
+    label: 'Shells',
+    color: '#ffb31b',
+    placement: 'landing-action--shells',
+    rotate: '0deg',
+    delay: '-1.9s',
+  },
+  {
+    label: 'My Profile',
+    color: '#4fc36d',
+    placement: 'landing-action--profile',
+    rotate: '-1deg',
+    delay: '-1.4s',
   },
 ]
 
@@ -110,7 +124,10 @@ export function LandingPage({ onCreateSchedule }: LandingPageProps) {
   return (
     <main className="landing-page">
       <section className="landing-conveyor" aria-hidden="true">
-        <img className="landing-rail" src={rail} alt="" />
+        <div className="landing-rail-wrap">
+          <img className="landing-rail landing-rail--left" src={rail} alt="" />
+          <img className="landing-rail landing-rail--right" src={rail} alt="" />
+        </div>
         <div className="landing-conveyor-track">
           {[0, 1].map((lane) => (
             <div className="landing-conveyor-lane" key={lane}>
