@@ -1,6 +1,6 @@
 import { RefObject } from 'react'
 import { MatterWorldControls } from '../hooks/useMatterWorld'
-import { PhysicsTask, ScheduleSnap } from '../types/planner'
+import { PhysicsTask, PlannerViewConfig, ScheduleSnap } from '../types/planner'
 import { ConveyorSprite } from './ConveyorSprite'
 import { MachineSprite } from './MachineSprite'
 import { PhysicsCanvas } from './PhysicsCanvas'
@@ -13,6 +13,7 @@ type FactoryAreaProps = {
   machineActive: boolean
   onScheduleBlock: (block: PhysicsTask, snap: ScheduleSnap) => boolean
   onTrashProximityChange: (isNearTrash: boolean) => void
+  plannerConfig?: PlannerViewConfig
 }
 
 export function FactoryArea({
@@ -23,6 +24,7 @@ export function FactoryArea({
   machineActive,
   onScheduleBlock,
   onTrashProximityChange,
+  plannerConfig,
 }: FactoryAreaProps) {
   return (
     <section
@@ -45,7 +47,8 @@ export function FactoryArea({
         trashRef={trashRef}
         physics={physics}
         onScheduleBlock={onScheduleBlock}
-        onTrashProximityChange={onTrashProximityChange}
+            onTrashProximityChange={onTrashProximityChange}
+            plannerConfig={plannerConfig}
       />
     </section>
   )

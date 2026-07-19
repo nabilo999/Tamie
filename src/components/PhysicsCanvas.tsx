@@ -1,6 +1,6 @@
 import { RefObject } from 'react'
 import { MatterWorldControls } from '../hooks/useMatterWorld'
-import { PhysicsTask, ScheduleSnap } from '../types/planner'
+import { PhysicsTask, PlannerViewConfig, ScheduleSnap } from '../types/planner'
 import { TaskBlock } from './TaskBlock'
 
 type PhysicsCanvasProps = {
@@ -13,6 +13,7 @@ type PhysicsCanvasProps = {
   >
   onScheduleBlock: (block: PhysicsTask, snap: ScheduleSnap) => boolean
   onTrashProximityChange: (isNearTrash: boolean) => void
+  plannerConfig?: PlannerViewConfig
 }
 
 export function PhysicsCanvas({
@@ -22,6 +23,7 @@ export function PhysicsCanvas({
   physics,
   onScheduleBlock,
   onTrashProximityChange,
+  plannerConfig,
 }: PhysicsCanvasProps) {
   return (
     <div className="pointer-events-none absolute inset-0 overflow-visible" data-testid="physics-canvas">
@@ -34,6 +36,7 @@ export function PhysicsCanvas({
           physics={physics}
           onScheduleBlock={onScheduleBlock}
           onTrashProximityChange={onTrashProximityChange}
+          plannerConfig={plannerConfig}
         />
       ))}
     </div>

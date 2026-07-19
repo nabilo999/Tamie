@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import calendarIcon from './assets/calandar.png'
 import googleCalendarIcon from './assets/google_cal.png'
 import outlookCalendarIcon from './assets/outlook_cal.png'
@@ -16,7 +16,9 @@ import {
   formatHour,
   HOUR_COUNT,
   PlannerSettings,
+  PlannerViewConfig,
   PhysicsTask,
+  SavedSchedule,
   ScheduledEvent,
   ScheduleSnap,
   SCHEDULE_SNAP_SLOT_COUNT,
@@ -26,10 +28,30 @@ import {
 } from './types/planner'
 import {
   addEventsToCalendar,
+  addOneTimeEventToCalendar,
   authorizeCalendarProvider,
   CalendarProvider,
   consumeOAuthCallback,
 } from './utils/calendarIntegrations'
+
+const weeklyConfig: PlannerViewConfig = {
+  mode: 'weekly',
+  dayLabels: DAYS.map((day) => day.slice(0, 3).toUpperCase()),
+  startHour: START_HOUR,
+  endHour: START_HOUR + HOUR_COUNT,
+  title: 'Weekly Schedule',
+}
+
+const formatDateLabel = (date: Date) =>
+  date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+
+const createItineraryConfig = (startValue: string, endValue: string, startHour: number, endHour: number): PlannerViewConfig => {
+  const start = new Date(`${startValue}T12:00:00`)
+  const end = new Date(`${endValue}T12:00:00`)
+  const labels: string[] = []
+  for (const cursor = new Date(start); cursor <= end; cursor.setDate(cursor.getDate() + 1)) labels.push(formatDateLabel(cursor))
+  return { mode: 'itinerary', dayLabels: labels, startHour, endHour, title: 'Trip Itinerary' }
+}
 
 const eventsOverlap = (first: ScheduledEvent, second: ScheduledEvent) => {
   if (first.dayIndex !== second.dayIndex) {
@@ -41,6 +63,13 @@ const eventsOverlap = (first: ScheduledEvent, second: ScheduledEvent) => {
     second.startMinute < first.startMinute + first.durationMinutes
   )
 }
+
+const isValidPlannerSnap = (snap: ScheduleSnap, durationMinutes: number, config: PlannerViewConfig) =>
+  Number.isInteger(snap.dayIndex) &&
+  snap.dayIndex >= 0 &&
+  snap.dayIndex < config.dayLabels.length &&
+  snap.startMinute >= config.startHour * 60 &&
+  snap.startMinute + durationMinutes <= config.endHour * 60
 
 type ExportEventLayout = {
   column: number
@@ -308,7 +337,13 @@ function App() {
     window.location.pathname.includes('/auth/google/callback') ||
     window.location.pathname.includes('/auth/outlook/callback'),
   )
-  const [activeScreen, setActiveScreen] = useState<'landing' | 'planner'>('landing')
+  const [activeScreen, setActiveScreen] = useState<'landing' | 'planner' | 'library'>('landing')
+  const [plannerConfig, setPlannerConfig] = useState<PlannerViewConfig>(weeklyConfig)
+  const [savedSchedules, setSavedSchedules] = useState<SavedSchedule[]>([])
+  const [landingModal, setLandingModal] = useState<'schedule' | 'itinerary' | 'event' | null>(null)
+  const [itineraryError, setItineraryError] = useState('')
+  const [oneTimeStatus, setOneTimeStatus] = useState('')
+  const [isSavingOneTime, setIsSavingOneTime] = useState(false)
   const physics = useMatterWorld(factoryRef, activeScreen === 'planner')
   const [settings, setSettings] = useState<PlannerSettings>({
     showTimeOnBlock: false,
@@ -334,8 +369,14 @@ function App() {
       setMachineActive(true)
       setIsManufacturing(true)
 
+      const scheduleRect = scheduleGridRef.current?.getBoundingClientRect()
+      const preferredWidth =
+        plannerConfig.mode === 'itinerary' && plannerConfig.dayLabels.length < 7 && scheduleRect
+          ? Math.max(128, Math.min(270, scheduleRect.width / plannerConfig.dayLabels.length - 12))
+          : undefined
+
       const spawnTimer = window.setTimeout(() => {
-        physics.spawnBlock(draft)
+        physics.spawnBlock(draft, preferredWidth)
       }, 500)
 
       const settleTimer = window.setTimeout(() => {
@@ -345,11 +386,15 @@ function App() {
 
       manufactureTimersRef.current.push(spawnTimer, settleTimer)
     },
-    [physics],
+    [physics, plannerConfig],
   )
 
   const handleScheduleBlock = useCallback(
     (block: PhysicsTask, snap: ScheduleSnap) => {
+      if (!isValidPlannerSnap(snap, block.durationMinutes, plannerConfig)) {
+        return false
+      }
+
       const nextEvent: ScheduledEvent = {
         id: block.id,
         activityName: block.activityName,
@@ -368,7 +413,7 @@ function App() {
       setScheduledEvents((current) => [...current, nextEvent])
       return true
     },
-    [scheduledEvents, settings.allowOverlap],
+    [plannerConfig, scheduledEvents, settings.allowOverlap],
   )
 
   const handleMoveScheduledEvent = useCallback(
@@ -376,6 +421,10 @@ function App() {
       const movingEvent = scheduledEvents.find((event) => event.id === eventId)
 
       if (!movingEvent) {
+        return false
+      }
+
+      if (!isValidPlannerSnap(snap, movingEvent.durationMinutes, plannerConfig)) {
         return false
       }
 
@@ -398,7 +447,7 @@ function App() {
       )
       return true
     },
-    [scheduledEvents, settings.allowOverlap],
+    [plannerConfig, scheduledEvents, settings.allowOverlap],
   )
 
   const handleReturnEventToPhysics = useCallback(
@@ -510,6 +559,78 @@ function App() {
     }))
   }, [])
 
+  const openFreshPlanner = useCallback((config: PlannerViewConfig = weeklyConfig) => {
+    setPlannerConfig(config)
+    setScheduledEvents([])
+    setLandingModal(null)
+    setActiveScreen('planner')
+  }, [])
+
+  const handleLandingAction = useCallback((action: string) => {
+    if (action === 'View Schedules') {
+      setActiveScreen('library')
+      return
+    }
+    setLandingModal(action === 'Create a New Schedule' ? 'schedule' : action === 'Create an Itinerary' ? 'itinerary' : 'event')
+    setOneTimeStatus('')
+  }, [])
+
+  const handleCreateItinerary = useCallback((event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const values = new FormData(event.currentTarget)
+    const start = String(values.get('startDate') ?? '')
+    const end = String(values.get('endDate') ?? '')
+    const startHour = Number(values.get('startHour') ?? 8)
+    const endHour = Number(values.get('endHour') ?? 22)
+    if (!start || !end || new Date(`${end}T12:00:00`) < new Date(`${start}T12:00:00`)) {
+      setItineraryError('Choose an end date on or after the start date.')
+      return
+    }
+    if (!Number.isFinite(startHour) || !Number.isFinite(endHour) || endHour <= startHour) {
+      setItineraryError('Your day must end after it starts.')
+      return
+    }
+    setItineraryError('')
+    openFreshPlanner(createItineraryConfig(start, end, startHour, endHour))
+  }, [openFreshPlanner])
+
+  const handleSaveSnapshot = useCallback(() => {
+    const defaultName = plannerConfig.mode === 'itinerary' ? 'My trip itinerary' : 'My weekly schedule'
+    const name = window.prompt('Name this schedule', defaultName)?.trim()
+    if (!name) return
+    setSavedSchedules((current) => [{
+      id: crypto.randomUUID(), name, savedAt: new Date().toISOString(), config: plannerConfig,
+      events: structuredClone(scheduledEvents),
+    }, ...current])
+  }, [plannerConfig, scheduledEvents])
+
+  const handleOpenSaved = useCallback((saved: SavedSchedule) => {
+    setPlannerConfig(saved.config)
+    setScheduledEvents(structuredClone(saved.events))
+    setActiveScreen('planner')
+  }, [])
+
+  const handleOneTimeEvent = useCallback(async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const values = new FormData(event.currentTarget)
+    const title = String(values.get('title') ?? '').trim()
+    const start = new Date(String(values.get('start') ?? ''))
+    const end = new Date(String(values.get('end') ?? ''))
+    const provider = String(values.get('provider') ?? 'google') as CalendarProvider
+    const duration = end.getTime() - start.getTime()
+    if (!title) { setOneTimeStatus('Give your event a name.'); return }
+    if (!Number.isFinite(duration) || duration <= 0 || duration > 24 * 60 * 60 * 1000 || start.toDateString() !== end.toDateString()) {
+      setOneTimeStatus('Choose a same-day time range up to 24 hours.'); return
+    }
+    try {
+      setIsSavingOneTime(true); setOneTimeStatus(`Connecting to ${provider === 'google' ? 'Google' : 'Outlook'}…`)
+      const token = await authorizeCalendarProvider(provider)
+      await addOneTimeEventToCalendar(provider, token, { title, start, end })
+      setOneTimeStatus('Added to your calendar.')
+    } catch (error) { setOneTimeStatus(error instanceof Error ? error.message : 'Could not add the event.') }
+    finally { setIsSavingOneTime(false) }
+  }, [])
+
   if (isOAuthCallback) {
     return (
       <main className="grid h-screen w-screen place-items-center bg-[#fff0e4] px-4 text-center text-planner-ink">
@@ -524,8 +645,31 @@ function App() {
   }
 
   if (activeScreen === 'landing') {
-    return <LandingPage onCreateSchedule={() => setActiveScreen('planner')} />
+    return (
+      <>
+        <LandingPage onAction={handleLandingAction} />
+        {landingModal ? (
+          <div className="fixed inset-0 z-[120] grid place-items-center bg-[#3f3028]/35 p-4" role="dialog" aria-modal="true" onClick={() => setLandingModal(null)}>
+            <section className="w-full max-w-lg rounded-[22px] border border-[#f0d4bd] bg-[#fff8ee] p-6 shadow-[0_24px_64px_rgba(76,49,33,0.25)]" onClick={(event) => event.stopPropagation()}>
+              <div className="mb-5 flex items-start justify-between gap-4"><div><h2 className="text-2xl font-extrabold text-[#3f3c3b]">{landingModal === 'schedule' ? 'Create a schedule' : landingModal === 'itinerary' ? 'Plan a trip' : 'Add a one-time event'}</h2><p className="mt-1 text-sm font-semibold text-[#74655b]">{landingModal === 'schedule' ? 'Choose a starting point for your next plan.' : landingModal === 'itinerary' ? 'Set the days and rhythm for your trip.' : 'Send one dated event straight to your calendar.'}</p></div><button className="rounded-lg px-2 text-xl text-[#766358] hover:bg-[#f7dfcf]" onClick={() => setLandingModal(null)} aria-label="Close">×</button></div>
+              {landingModal === 'schedule' ? <div className="grid gap-3 sm:grid-cols-3">
+                <button className="rounded-2xl border-2 border-[#ff9b78] bg-[#fff0e4] p-4 text-left shadow-[0_5px_0_#e87860] transition hover:-translate-y-0.5" onClick={() => openFreshPlanner()}><strong className="block text-[#4a3e38]">Start empty</strong><span className="mt-1 block text-xs font-semibold text-[#7c695e]">Build a fresh weekly rhythm.</span></button>
+                {['Start from template', 'Import a schedule'].map((label) => <button key={label} disabled className="rounded-2xl border border-[#edd8c7] bg-white/60 p-4 text-left opacity-60"><strong className="block text-[#4a3e38]">{label}</strong><span className="mt-1 block text-xs font-semibold text-[#7c695e]">Coming soon</span></button>)}
+              </div> : null}
+              {landingModal === 'itinerary' ? <form className="grid gap-4" onSubmit={handleCreateItinerary}>
+                <div className="grid grid-cols-2 gap-3"><label className="text-sm font-bold text-[#5b514b]">Start date<input required name="startDate" type="date" className="mt-1 w-full rounded-lg border border-[#edd8c7] bg-white px-3 py-2" /></label><label className="text-sm font-bold text-[#5b514b]">End date<input required name="endDate" type="date" className="mt-1 w-full rounded-lg border border-[#edd8c7] bg-white px-3 py-2" /></label></div>
+                <div className="grid grid-cols-2 gap-3"><label className="text-sm font-bold text-[#5b514b]">Day starts<input name="startHour" type="number" min="0" max="23" defaultValue="8" className="mt-1 w-full rounded-lg border border-[#edd8c7] bg-white px-3 py-2" /></label><label className="text-sm font-bold text-[#5b514b]">Day ends<input name="endHour" type="number" min="1" max="24" defaultValue="22" className="mt-1 w-full rounded-lg border border-[#edd8c7] bg-white px-3 py-2" /></label></div>
+                {itineraryError ? <p className="rounded-lg bg-[#ffe2d7] px-3 py-2 text-sm font-bold text-[#9a4a39]">{itineraryError}</p> : null}<button className="rounded-xl bg-[#ff7f67] px-4 py-3 font-extrabold text-white shadow-[0_5px_0_#d96250]">Create itinerary</button>
+              </form> : null}
+              {landingModal === 'event' ? <form className="grid gap-3" onSubmit={handleOneTimeEvent}><label className="text-sm font-bold text-[#5b514b]">Event name<input required name="title" className="mt-1 w-full rounded-lg border border-[#edd8c7] bg-white px-3 py-2" placeholder="e.g., Networking event" /></label><div className="grid gap-3 sm:grid-cols-2"><label className="text-sm font-bold text-[#5b514b]">Starts<input required name="start" type="datetime-local" className="mt-1 w-full rounded-lg border border-[#edd8c7] bg-white px-3 py-2" /></label><label className="text-sm font-bold text-[#5b514b]">Ends<input required name="end" type="datetime-local" className="mt-1 w-full rounded-lg border border-[#edd8c7] bg-white px-3 py-2" /></label></div><fieldset className="flex gap-4 text-sm font-bold text-[#5b514b]"><legend className="mb-1">Add to</legend><label><input defaultChecked name="provider" value="google" type="radio" /> Google Calendar</label><label><input name="provider" value="outlook" type="radio" /> Outlook</label></fieldset><button disabled={isSavingOneTime} className="rounded-xl bg-[#ff7f67] px-4 py-3 font-extrabold text-white shadow-[0_5px_0_#d96250] disabled:opacity-60">{isSavingOneTime ? 'Adding…' : 'Add to calendar'}</button>{oneTimeStatus ? <p className="rounded-lg bg-white px-3 py-2 text-sm font-bold text-[#5b514b]">{oneTimeStatus}</p> : null}</form> : null}
+            </section>
+          </div>
+        ) : null}
+      </>
+    )
   }
+
+  if (activeScreen === 'library') return <main className="min-h-screen bg-[#fff0e4] p-5 text-[#3f3c3b]"><header className="mx-auto flex max-w-5xl items-center justify-between"><div><p className="text-sm font-bold text-[#a66b55]">Tamie library</p><h1 className="text-3xl font-extrabold">My Schedules</h1></div><button className="rounded-xl bg-white px-4 py-2 font-bold shadow-sm" onClick={() => setActiveScreen('landing')}>Home</button></header><section className="mx-auto mt-8 grid max-w-5xl gap-4 sm:grid-cols-2 lg:grid-cols-3">{savedSchedules.length ? savedSchedules.map((saved) => <article key={saved.id} className="rounded-[20px] border border-[#f0d8c5] bg-[#fffaf0] p-5 shadow-[0_8px_22px_rgba(101,65,43,0.11)]"><p className="text-xs font-extrabold uppercase tracking-wide text-[#a66b55]">{saved.config.mode === 'itinerary' ? 'Itinerary' : 'Weekly plan'}</p><h2 className="mt-1 text-xl font-extrabold">{saved.name}</h2><p className="mt-1 text-sm font-semibold text-[#75645a]">Saved {new Date(saved.savedAt).toLocaleDateString()}</p><div className="mt-5 flex gap-2"><button className="rounded-lg bg-[#ff8a70] px-3 py-2 text-sm font-extrabold text-white" onClick={() => handleOpenSaved(saved)}>Open</button><button className="rounded-lg bg-[#f8dfd0] px-3 py-2 text-sm font-extrabold" onClick={() => { const name = window.prompt('Rename schedule', saved.name)?.trim(); if (name) setSavedSchedules((items) => items.map((item) => item.id === saved.id ? { ...item, name } : item)) }}>Rename</button><button className="rounded-lg px-2 text-sm font-bold text-[#a34c43]" onClick={() => setSavedSchedules((items) => items.filter((item) => item.id !== saved.id))}>Delete</button></div></article>) : <div className="rounded-[20px] border border-dashed border-[#e6c8b3] bg-[#fffaf0]/70 p-8 text-center font-semibold text-[#766358] sm:col-span-2 lg:col-span-3">Your saved schedules will appear here. Build a plan, then use “Save to My Schedules.”</div>}</section></main>
 
   return (
     <main className="h-screen w-screen overflow-auto bg-[#fff0e4] text-planner-ink lg:overflow-hidden">
@@ -533,6 +677,7 @@ function App() {
         <div className="min-h-[680px] lg:absolute lg:left-0 lg:top-0 lg:z-20 lg:h-[78%] lg:min-h-0 lg:w-[68.5%]">
           <WeeklySchedule
             events={scheduledEvents}
+            config={plannerConfig}
             scheduleGridRef={scheduleGridRef}
             scheduleExportRef={scheduleExportRef}
             trashRef={trashRef}
@@ -550,6 +695,13 @@ function App() {
             onClick={() => setActiveScreen('landing')}
           >
             Home
+          </button>
+          <button
+            type="button"
+            className="flex flex-1 items-center justify-center gap-2 bg-[#ff8a70] px-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#ff765d]"
+            onClick={handleSaveSnapshot}
+          >
+            Save Schedule
           </button>
           <button
             type="button"
@@ -577,7 +729,11 @@ function App() {
           </button>
         </div>
         <div className="min-h-[250px] lg:absolute lg:right-0 lg:top-10 lg:z-30 lg:h-[32%] lg:min-h-0 lg:w-[31.1%]">
-          <BlockBuilder isManufacturing={isManufacturing} onCreateBlock={handleCreateBlock} />
+          <BlockBuilder
+            isManufacturing={isManufacturing}
+            onCreateBlock={handleCreateBlock}
+            maxDurationMinutes={(plannerConfig.endHour - plannerConfig.startHour) * 60}
+          />
         </div>
         <div
           className={`pointer-events-none min-h-[420px] lg:absolute lg:bottom-0 lg:left-0 lg:h-[68%] lg:min-h-0 lg:w-full ${
@@ -592,6 +748,7 @@ function App() {
             machineActive={machineActive}
             onScheduleBlock={handleScheduleBlock}
             onTrashProximityChange={setIsTrashOpen}
+            plannerConfig={plannerConfig}
           />
         </div>
       </div>

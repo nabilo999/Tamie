@@ -1,6 +1,7 @@
 import { CSSProperties, PointerEvent, RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import {
   DAYS,
+  PlannerViewConfig,
   PhysicsTask,
   ScheduleSnap,
   START_HOUR,
@@ -34,6 +35,7 @@ type UseDragAndSnapOptions = {
   removeBlock: (id: string) => void
   onScheduleBlock: (block: PhysicsTask, snap: ScheduleSnap) => boolean
   onTrashProximityChange: (isNearTrash: boolean) => void
+  plannerConfig?: PlannerViewConfig
 }
 
 const getScheduleSnap = (
@@ -42,29 +44,45 @@ const getScheduleSnap = (
   clientY: number,
   durationMinutes: number,
   snapY = clientY,
+  dayCount: number = DAYS.length,
+  startHour: number = START_HOUR,
+  totalMinutes: number = TOTAL_SCHEDULE_MINUTES,
 ): ScheduleSnap | null => {
   if (!scheduleGrid) {
     return null
   }
 
   const rect = scheduleGrid.getBoundingClientRect()
+  const scheduleSurface = scheduleGrid.closest<HTMLElement>('.weekly-schedule-surface')
+  const surfaceRect = scheduleSurface?.getBoundingClientRect()
+  const visibleLeft = surfaceRect ? Math.max(rect.left, surfaceRect.left) : rect.left
+  const visibleRight = surfaceRect ? Math.min(rect.right, surfaceRect.right) : rect.right
+  const visibleTop = surfaceRect ? Math.max(rect.top, surfaceRect.top) : rect.top
+  const visibleBottom = surfaceRect ? Math.min(rect.bottom, surfaceRect.bottom) : rect.bottom
 
   if (
-    clientX < rect.left ||
-    clientX > rect.right ||
-    clientY < rect.top ||
-    clientY > rect.bottom
+    clientX < visibleLeft ||
+    clientX > visibleRight ||
+    clientY < visibleTop ||
+    clientY > visibleBottom
   ) {
     return null
   }
 
-  const dayWidth = rect.width / DAYS.length
-  const dayIndex = clamp(Math.floor((clientX - rect.left) / dayWidth), 0, DAYS.length - 1)
-  const rawOffsetMinutes = ((snapY - rect.top) / rect.height) * TOTAL_SCHEDULE_MINUTES
-  const startOffsetMinutes = snapScheduleStartOffset(rawOffsetMinutes, durationMinutes)
+  const dayWidth = rect.width / dayCount
+  const dayIndex = clamp(Math.floor((clientX - rect.left) / dayWidth), 0, dayCount - 1)
+  const columnLeft = rect.left + dayIndex * dayWidth
+  const columnRight = columnLeft + dayWidth
+
+  if (columnLeft < visibleLeft || columnRight > visibleRight) {
+    return null
+  }
+
+  const rawOffsetMinutes = ((snapY - rect.top) / rect.height) * totalMinutes
+  const startOffsetMinutes = Math.min(snapScheduleStartOffset(rawOffsetMinutes, durationMinutes), Math.max(0, totalMinutes - durationMinutes))
   const hourIndex = Math.floor(startOffsetMinutes / 60)
-  const startMinute = START_HOUR * 60 + startOffsetMinutes
-  const durationHeight = (durationMinutes / TOTAL_SCHEDULE_MINUTES) * rect.height
+  const startMinute = startHour * 60 + startOffsetMinutes
+  const durationHeight = (durationMinutes / totalMinutes) * rect.height
 
   return {
     dayIndex,
@@ -72,7 +90,7 @@ const getScheduleSnap = (
     startMinute,
     targetRect: {
       left: rect.left + dayIndex * dayWidth,
-      top: rect.top + (startOffsetMinutes / TOTAL_SCHEDULE_MINUTES) * rect.height,
+      top: rect.top + (startOffsetMinutes / totalMinutes) * rect.height,
       width: dayWidth,
       height: durationHeight,
     },
@@ -118,6 +136,7 @@ export const useDragAndSnap = ({
   removeBlock,
   onScheduleBlock,
   onTrashProximityChange,
+  plannerConfig,
 }: UseDragAndSnapOptions) => {
   const [visual, setVisual] = useState<DragVisual | null>(null)
   const visualRef = useRef<DragVisual | null>(null)
@@ -183,6 +202,9 @@ export const useDragAndSnap = ({
         event.clientY,
         blockRef.current.durationMinutes,
         event.clientY - activeVisual.offsetY,
+        plannerConfig?.dayLabels.length,
+        plannerConfig?.startHour,
+        plannerConfig ? (plannerConfig.endHour - plannerConfig.startHour) * 60 : undefined,
       )
 
       setVisual({
@@ -221,6 +243,9 @@ export const useDragAndSnap = ({
         event.clientY,
         blockRef.current.durationMinutes,
         event.clientY - activeVisual.offsetY,
+        plannerConfig?.dayLabels.length,
+        plannerConfig?.startHour,
+        plannerConfig ? (plannerConfig.endHour - plannerConfig.startHour) * 60 : undefined,
       )
 
       if (!snap) {
@@ -267,6 +292,7 @@ export const useDragAndSnap = ({
     removeBlock,
     scheduleGridRef,
     trashRef,
+    plannerConfig,
   ])
 
   const handlePointerDown = useCallback(

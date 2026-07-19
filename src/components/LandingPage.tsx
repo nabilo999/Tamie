@@ -7,7 +7,7 @@ import rail from '../assets/landing/rail.png'
 import topPartArm from '../assets/landing/top_part_arm.png'
 
 type LandingPageProps = {
-  onCreateSchedule: () => void
+  onAction: (action: string) => void
 }
 
 type ConveyorBlock = {
@@ -22,7 +22,6 @@ type ActionCard = {
   placement: string
   rotate: string
   delay: string
-  primary?: boolean
 }
 
 const conveyorBlocks: ConveyorBlock[] = [
@@ -46,7 +45,6 @@ const actionCards: ActionCard[] = [
     placement: 'landing-action--new-schedule',
     rotate: '0deg',
     delay: '-0.3s',
-    primary: true,
   },
   {
     label: 'Create a Template',
@@ -109,16 +107,15 @@ const actionStyle = (action: ActionCard): CSSProperties =>
     '--landing-card-delay': action.delay,
   }) as CSSProperties
 
-export function LandingPage({ onCreateSchedule }: LandingPageProps) {
+export function LandingPage({ onAction }: LandingPageProps) {
   const [notice, setNotice] = useState('')
 
   const handleAction = (action: ActionCard) => {
-    if (action.primary) {
-      onCreateSchedule()
-      return
+    if (['Create a New Schedule', 'Create an Itinerary', 'Add a One-Time Event', 'View Schedules'].includes(action.label)) {
+      onAction(action.label)
+    } else {
+      setNotice(`${action.label} is coming soon.`)
     }
-
-    setNotice(`${action.label} is coming soon.`)
   }
 
   return (

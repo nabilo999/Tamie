@@ -779,10 +779,31 @@ input {
     0 22px 44px rgba(71, 48, 34, 0.2);
 }
 
-.weekly-schedule-surface--expanded > div {
+.weekly-schedule-surface--expanded:not(.weekly-schedule-surface--itinerary) > div {
   grid-template-columns: 66px minmax(0, 1fr) !important;
   grid-template-rows: 44px minmax(0, 1fr) !important;
   padding: 22px 34px 28px 28px !important;
+}
+
+.itinerary-schedule-scroll {
+  scrollbar-color: #d89d7d #fff4e9;
+  scrollbar-width: thin;
+}
+
+.itinerary-schedule-scroll::-webkit-scrollbar {
+  height: 10px;
+}
+
+.itinerary-schedule-scroll::-webkit-scrollbar-track {
+  margin: 0 14px;
+  border-radius: 999px;
+  background: #fff4e9;
+}
+
+.itinerary-schedule-scroll::-webkit-scrollbar-thumb {
+  border: 3px solid #fff4e9;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f8ae8d, #e9896e);
 }
 
 .weekly-schedule-surface--expanded .schedule-day-label {

@@ -1,7 +1,7 @@
 import { CSSProperties, RefObject } from 'react'
 import { MatterWorldControls } from '../hooks/useMatterWorld'
 import { useDragAndSnap } from '../hooks/useDragAndSnap'
-import { PhysicsTask, ScheduleSnap } from '../types/planner'
+import { PhysicsTask, PlannerViewConfig, ScheduleSnap } from '../types/planner'
 
 type TaskBlockProps = {
   block: PhysicsTask
@@ -13,6 +13,7 @@ type TaskBlockProps = {
   >
   onScheduleBlock: (block: PhysicsTask, snap: ScheduleSnap) => boolean
   onTrashProximityChange: (isNearTrash: boolean) => void
+  plannerConfig?: PlannerViewConfig
 }
 
 export function TaskBlock({
@@ -22,6 +23,7 @@ export function TaskBlock({
   physics,
   onScheduleBlock,
   onTrashProximityChange,
+  plannerConfig,
 }: TaskBlockProps) {
   const { bind, visualStyle, isDragging, isSnapping } = useDragAndSnap({
     block,
@@ -33,6 +35,7 @@ export function TaskBlock({
     removeBlock: physics.removeBlock,
     onScheduleBlock,
     onTrashProximityChange,
+    plannerConfig,
   })
 
   const physicsStyle: CSSProperties = {

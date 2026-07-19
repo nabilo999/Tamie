@@ -1,4 +1,4 @@
-import { DAYS, ScheduledEvent } from '../types/planner'
+import { DAYS, OneTimeCalendarEvent, ScheduledEvent } from '../types/planner'
 
 export type CalendarProvider = 'google' | 'outlook'
 
@@ -744,4 +744,43 @@ export const addEventsToCalendar = async (
       })
     }),
   )
+}
+
+export const addOneTimeEventToCalendar = async (
+  provider: CalendarProvider,
+  accessToken: string,
+  event: OneTimeCalendarEvent,
+) => {
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+
+  if (provider === 'google') {
+    const response = await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        summary: event.title,
+        description: 'Created in Tamie.',
+        start: { dateTime: event.start.toISOString(), timeZone },
+        end: { dateTime: event.end.toISOString(), timeZone },
+      }),
+    })
+    if (!response.ok) throw new Error(await apiErrorMessage(response, 'Could not add an event to Google Calendar.'))
+    return
+  }
+
+  const outlookTimeZone = graphTimeZone(timeZone)
+  assertOutlookGraphToken(accessToken)
+  await verifyOutlookUserAccess(accessToken)
+  await verifyOutlookCalendarAccess(accessToken)
+  const response = await fetch('https://graph.microsoft.com/v1.0/me/calendar/events', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      subject: event.title,
+      body: { contentType: 'text', content: 'Created in Tamie.' },
+      start: { dateTime: toLocalDateTime(event.start), timeZone: outlookTimeZone },
+      end: { dateTime: toLocalDateTime(event.end), timeZone: outlookTimeZone },
+    }),
+  })
+  if (!response.ok) throw new Error(await apiErrorMessage(response, 'Could not add an event to Outlook Calendar.'))
 }

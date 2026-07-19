@@ -13,6 +13,7 @@ import {
   DAYS,
   formatHour,
   HOUR_COUNT,
+  PlannerViewConfig,
   PlannerSettings,
   PHYSICS_TASK_HEIGHT,
   PHYSICS_TASK_WIDTH,
@@ -28,6 +29,7 @@ import expandIcon from '../assets/expand.png'
 
 type WeeklyScheduleProps = {
   events: ScheduledEvent[]
+  config?: PlannerViewConfig
   scheduleGridRef: RefObject<HTMLDivElement | null>
   scheduleExportRef: RefObject<HTMLElement | null>
   trashRef: RefObject<HTMLDivElement | null>
@@ -59,10 +61,6 @@ type EventLayout = {
   columns: number
 }
 
-const hourSlots = Array.from({ length: HOUR_COUNT + 1 }, (_, index) => START_HOUR + index)
-const snapTickSlots = Array.from({ length: SCHEDULE_SNAP_SLOT_COUNT - 1 }, (_, index) => index + 1)
-  .filter((slot) => slot % 4 !== 0)
-const dayLabels = DAYS.map((day) => day.slice(0, 3).toUpperCase())
 const EVENT_HORIZONTAL_INSET = 6
 const EVENT_COLUMN_GAP = 2
 const CLICK_MOVE_THRESHOLD = 6
@@ -90,6 +88,9 @@ const getScheduleSnap = (
   clientX: number,
   clientY: number,
   durationMinutes: number,
+  dayCount: number,
+  startHour: number,
+  totalMinutes: number,
   snapY = clientY,
 ): ScheduleSnap | null => {
   if (!scheduleGrid) {
@@ -97,23 +98,37 @@ const getScheduleSnap = (
   }
 
   const rect = scheduleGrid.getBoundingClientRect()
+  const scheduleSurface = scheduleGrid.closest<HTMLElement>('.weekly-schedule-surface')
+  const surfaceRect = scheduleSurface?.getBoundingClientRect()
+  const visibleLeft = surfaceRect ? Math.max(rect.left, surfaceRect.left) : rect.left
+  const visibleRight = surfaceRect ? Math.min(rect.right, surfaceRect.right) : rect.right
+  const visibleTop = surfaceRect ? Math.max(rect.top, surfaceRect.top) : rect.top
+  const visibleBottom = surfaceRect ? Math.min(rect.bottom, surfaceRect.bottom) : rect.bottom
 
   if (
-    clientX < rect.left ||
-    clientX > rect.right ||
-    clientY < rect.top ||
-    clientY > rect.bottom
+    clientX < visibleLeft ||
+    clientX > visibleRight ||
+    clientY < visibleTop ||
+    clientY > visibleBottom
   ) {
     return null
   }
 
-  const dayWidth = rect.width / DAYS.length
-  const dayIndex = clamp(Math.floor((clientX - rect.left) / dayWidth), 0, DAYS.length - 1)
-  const rawOffsetMinutes = ((snapY - rect.top) / rect.height) * TOTAL_SCHEDULE_MINUTES
-  const startOffsetMinutes = snapScheduleStartOffset(rawOffsetMinutes, durationMinutes)
+  const dayWidth = rect.width / dayCount
+  const dayIndex = clamp(Math.floor((clientX - rect.left) / dayWidth), 0, dayCount - 1)
+  const columnLeft = rect.left + dayIndex * dayWidth
+  const columnRight = columnLeft + dayWidth
+
+  if (columnLeft < visibleLeft || columnRight > visibleRight) {
+    return null
+  }
+
+  const rawOffsetMinutes = ((snapY - rect.top) / rect.height) * totalMinutes
+  const maxOffset = Math.max(0, totalMinutes - durationMinutes)
+  const startOffsetMinutes = Math.min(snapScheduleStartOffset(rawOffsetMinutes, durationMinutes), maxOffset)
   const hourIndex = Math.floor(startOffsetMinutes / 60)
-  const startMinute = START_HOUR * 60 + startOffsetMinutes
-  const durationHeight = (durationMinutes / TOTAL_SCHEDULE_MINUTES) * rect.height
+  const startMinute = startHour * 60 + startOffsetMinutes
+  const durationHeight = (durationMinutes / totalMinutes) * rect.height
 
   return {
     dayIndex,
@@ -121,14 +136,14 @@ const getScheduleSnap = (
     startMinute,
     targetRect: {
       left: rect.left + dayIndex * dayWidth,
-      top: rect.top + (startOffsetMinutes / TOTAL_SCHEDULE_MINUTES) * rect.height,
+      top: rect.top + (startOffsetMinutes / totalMinutes) * rect.height,
       width: dayWidth,
       height: durationHeight,
     },
   }
 }
 
-const getOverlapLayouts = (events: ScheduledEvent[], allowOverlap: boolean) => {
+const getOverlapLayouts = (events: ScheduledEvent[], allowOverlap: boolean, dayCount: number) => {
   const layouts = new Map<string, EventLayout>()
 
   if (!allowOverlap) {
@@ -136,7 +151,7 @@ const getOverlapLayouts = (events: ScheduledEvent[], allowOverlap: boolean) => {
     return layouts
   }
 
-  DAYS.forEach((_, dayIndex) => {
+  Array.from({ length: dayCount }, (_, dayIndex) => dayIndex).forEach((dayIndex) => {
     const dayEvents = events
       .filter((event) => event.dayIndex === dayIndex)
       .sort((a, b) => a.startMinute - b.startMinute || getEventEndMinute(a) - getEventEndMinute(b))
@@ -199,16 +214,22 @@ const getOverlapLayouts = (events: ScheduledEvent[], allowOverlap: boolean) => {
 const getEventStyle = (
   event: ScheduledEvent,
   layout: EventLayout,
+  dayCount: number,
+  startHour: number,
+  totalMinutes: number,
 ): CSSProperties => {
-  const topPercent = ((event.startMinute - START_HOUR * 60) / TOTAL_SCHEDULE_MINUTES) * 100
-  const heightPercent = (event.durationMinutes / TOTAL_SCHEDULE_MINUTES) * 100
-  const dayOffset = `(${event.dayIndex} * 100% / ${DAYS.length})`
-  const columnWidth = `(100% / ${DAYS.length} - ${EVENT_HORIZONTAL_INSET * 2}px) / ${layout.columns}`
+  const topPercent = ((event.startMinute - startHour * 60) / totalMinutes) * 100
+  const heightPercent = (event.durationMinutes / totalMinutes) * 100
+  const dayWidthPercent = 100 / dayCount
+  const columnWidthPercent = dayWidthPercent / layout.columns
+  const leftPercent = event.dayIndex * dayWidthPercent + layout.column * columnWidthPercent
+  const horizontalOffset = EVENT_HORIZONTAL_INSET + layout.column * EVENT_COLUMN_GAP
+  const horizontalInset = (EVENT_HORIZONTAL_INSET * 2) / layout.columns + EVENT_COLUMN_GAP
 
   return {
-    left: `calc(${dayOffset} + ${EVENT_HORIZONTAL_INSET}px + (${columnWidth}) * ${layout.column})`,
+    left: `calc(${leftPercent}% + ${horizontalOffset}px)`,
     top: `${topPercent}%`,
-    width: `calc(${columnWidth} - ${layout.columns > 1 ? EVENT_COLUMN_GAP : 0}px)`,
+    width: `calc(${columnWidthPercent}% - ${horizontalInset}px)`,
     height: `${heightPercent}%`,
   }
 }
@@ -265,6 +286,7 @@ const getEventDensityClass = (event: ScheduledEvent) => {
 
 export function WeeklySchedule({
   events,
+  config,
   scheduleGridRef,
   scheduleExportRef,
   trashRef,
@@ -274,6 +296,17 @@ export function WeeklySchedule({
   onDeleteEvent,
   onTrashProximityChange,
 }: WeeklyScheduleProps) {
+  const dayLabels = config?.dayLabels ?? DAYS.map((day) => day.slice(0, 3).toUpperCase())
+  const isItinerary = config?.mode === 'itinerary'
+  const isScrollableItinerary = isItinerary && dayLabels.length > 7
+  const itineraryLaneWidth = 128
+  const startHour = config?.startHour ?? START_HOUR
+  const endHour = config?.endHour ?? startHour + HOUR_COUNT
+  const hourCount = endHour - startHour
+  const totalMinutes = hourCount * 60
+  const hourSlots = Array.from({ length: hourCount + 1 }, (_, index) => startHour + index)
+  const snapSlotCount = totalMinutes / 15
+  const snapTicks = Array.from({ length: snapSlotCount - 1 }, (_, index) => index + 1).filter((slot) => slot % 4 !== 0)
   const [isExpanded, setIsExpanded] = useState(false)
   const [dragState, setDragState] = useState<ScheduledDragState | null>(null)
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null)
@@ -287,8 +320,8 @@ export function WeeklySchedule({
   const draggedEventId = dragState?.event.id ?? null
   const hasDraggedEventMoved = dragState?.hasMoved ?? false
   const eventLayouts = useMemo(
-    () => getOverlapLayouts(events, settings.allowOverlap),
-    [events, settings.allowOverlap],
+    () => getOverlapLayouts(events, settings.allowOverlap, dayLabels.length),
+    [events, settings.allowOverlap, dayLabels.length],
   )
 
   const syncSharedScheduleGridRef = useCallback(() => {
@@ -398,6 +431,9 @@ export function WeeklySchedule({
             event.clientX,
             event.clientY,
             activeDrag.event.durationMinutes,
+            dayLabels.length,
+            startHour,
+            totalMinutes,
             event.clientY - activeDrag.offsetY,
           )
         : null
@@ -455,6 +491,9 @@ export function WeeklySchedule({
         event.clientX,
         event.clientY,
         activeDrag.event.durationMinutes,
+        dayLabels.length,
+        startHour,
+        totalMinutes,
         event.clientY - activeDrag.offsetY,
       )
 
@@ -508,6 +547,9 @@ export function WeeklySchedule({
     onReturnEventToPhysics,
     onTrashProximityChange,
     trashRef,
+    dayLabels.length,
+    startHour,
+    totalMinutes,
   ])
 
   const handleEventPointerDown = useCallback(
@@ -588,23 +630,33 @@ export function WeeklySchedule({
 
   const renderScheduleSurface = (surface: 'regular' | 'expanded') => {
     const isExpandedSurface = surface === 'expanded'
+    const horizontalPadding = isExpandedSurface ? 68 : 48
+    const itineraryGridWidth = 48 + dayLabels.length * itineraryLaneWidth + horizontalPadding
+    const gridStyle = isScrollableItinerary
+      ? {
+          gridTemplateColumns: `48px ${dayLabels.length * itineraryLaneWidth}px`,
+          width: `${itineraryGridWidth}px`,
+        }
+      : undefined
 
     return (
+      <div className="relative h-full min-h-0">
       <section
         ref={isExpandedSurface ? undefined : scheduleExportRef}
-        className={`weekly-schedule-surface relative h-full min-h-0 overflow-hidden rounded-[10px] border border-[#f1ddcb] bg-[#fffaf0]/88 shadow-[0_0_18px_rgba(127,84,45,0.11)] backdrop-blur ${
+        className={`weekly-schedule-surface relative h-full min-h-0 ${isScrollableItinerary ? 'itinerary-schedule-scroll overflow-x-auto overflow-y-hidden' : 'overflow-hidden'} rounded-[10px] border border-[#f1ddcb] bg-[#fffaf0]/88 shadow-[0_0_18px_rgba(127,84,45,0.11)] backdrop-blur ${
           isExpandedSurface ? 'weekly-schedule-surface--expanded' : ''
-        }`}
+        } ${isItinerary ? 'weekly-schedule-surface--itinerary' : ''}`}
         data-testid={isExpandedSurface ? 'expanded-weekly-schedule' : 'weekly-schedule'}
       >
         <div
           className={`grid h-full min-h-0 grid-cols-[48px_minmax(0,1fr)] grid-rows-[34px_minmax(0,1fr)] overflow-hidden ${
             isExpandedSurface ? 'px-4 pb-4 pt-4 sm:px-6 sm:pb-6 sm:pt-5' : 'px-6 pb-5 pt-3'
           }`}
+          style={gridStyle}
         >
           <div />
 
-          <div className="grid" style={{ gridTemplateColumns: `repeat(${DAYS.length}, minmax(0, 1fr))` }}>
+          <div className="grid" style={{ gridTemplateColumns: `repeat(${dayLabels.length}, minmax(0, 1fr))` }}>
             {dayLabels.map((day) => (
               <div
                 key={day}
@@ -621,11 +673,11 @@ export function WeeklySchedule({
                 key={hour}
                 className="schedule-hour-label absolute right-3 whitespace-nowrap text-xs font-extrabold text-[#575150]"
                 style={{
-                  top: `${(index / HOUR_COUNT) * 100}%`,
+                  top: `${(index / hourCount) * 100}%`,
                   transform:
                     index === 0
                       ? 'translateY(0)'
-                      : index === HOUR_COUNT
+                      : index === hourCount
                         ? 'translateY(-100%)'
                         : 'translateY(-50%)',
                 }}
@@ -643,11 +695,11 @@ export function WeeklySchedule({
             <div
               className="absolute inset-0 grid"
               style={{
-                gridTemplateColumns: `repeat(${DAYS.length}, minmax(0, 1fr))`,
-                gridTemplateRows: `repeat(${HOUR_COUNT}, minmax(0, 1fr))`,
+                gridTemplateColumns: `repeat(${dayLabels.length}, minmax(0, 1fr))`,
+                gridTemplateRows: `repeat(${hourCount}, minmax(0, 1fr))`,
               }}
             >
-              {Array.from({ length: DAYS.length * HOUR_COUNT }, (_, index) => (
+              {Array.from({ length: dayLabels.length * hourCount }, (_, index) => (
                 <div
                   key={index}
                   className="border-l border-t border-[#efdccc] bg-transparent transition-colors hover:bg-[#fff4dc]/70"
@@ -656,14 +708,14 @@ export function WeeklySchedule({
             </div>
 
             <div className="pointer-events-none absolute inset-0">
-              {DAYS.map((day, dayIndex) =>
-                snapTickSlots.map((slot) => (
+              {dayLabels.map((day, dayIndex) =>
+                snapTicks.map((slot) => (
                   <div
                     key={`${day}-${slot}`}
                     className="absolute h-px rounded-full bg-[#e3cbb7]"
                     style={{
-                      left: `calc(${(dayIndex / DAYS.length) * 100}% + 1px)`,
-                      top: `${(slot / SCHEDULE_SNAP_SLOT_COUNT) * 100}%`,
+                      left: `calc(${(dayIndex / dayLabels.length) * 100}% + 1px)`,
+                      top: `${(slot / snapSlotCount) * 100}%`,
                       width: slot % 2 === 0 ? 14 : 9,
                     }}
                   />
@@ -686,7 +738,7 @@ export function WeeklySchedule({
                     isSelected ? 'scheduled-event-selected' : ''
                   } ${deletingEventIds.includes(event.id) ? 'scheduled-event-deleting' : ''}`}
                   style={{
-                    ...getEventStyle(event, layout),
+                    ...getEventStyle(event, layout, dayLabels.length, startHour, totalMinutes),
                     opacity: draggedEventId === event.id && hasDraggedEventMoved ? 0 : 1,
                   }}
                   data-scheduled-id={event.id}
@@ -728,17 +780,18 @@ export function WeeklySchedule({
           </div>
         </div>
 
+      </section>
         {!isExpandedSurface ? (
           <button
             type="button"
-            className="schedule-expand-button absolute bottom-0 right-0 z-30 grid h-6 w-6 place-items-center p-0 transition hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffd9c8]"
+            className="schedule-expand-button absolute bottom-2 right-2 z-30 grid h-8 w-8 place-items-center rounded-lg bg-[#fffaf0]/95 p-1 shadow-[0_2px_8px_rgba(91,57,37,0.18)] transition hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffd9c8]"
             aria-label="Expand schedule"
             onClick={() => setIsExpanded(true)}
           >
             <img className="h-full w-full object-contain" src={expandIcon} alt="" aria-hidden="true" />
           </button>
         ) : null}
-      </section>
+      </div>
     )
   }
 

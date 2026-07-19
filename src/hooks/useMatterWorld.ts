@@ -70,7 +70,7 @@ const createId = () => {
 export type MatterWorldControls = {
   blocks: PhysicsTask[]
   layout: FactoryLayout
-  spawnBlock: (draft: TaskDraft) => string | null
+  spawnBlock: (draft: TaskDraft, preferredWidth?: number) => string | null
   spawnBlockAtClientPoint: (draft: TaskDraft & { id?: string }, clientX: number, clientY: number) => string | null
   startDrag: (id: string) => void
   moveDrag: (id: string, clientX: number, clientY: number) => void
@@ -254,7 +254,7 @@ export const useMatterWorld = (
     [factoryRef],
   )
 
-  const spawnBlock = useCallback((draft: TaskDraft) => {
+  const spawnBlock = useCallback((draft: TaskDraft, preferredWidth?: number) => {
     const engine = engineRef.current
     const activeLayout = layoutRef.current
 
@@ -262,10 +262,15 @@ export const useMatterWorld = (
       return null
     }
 
+    const blockWidth = clamp(preferredWidth ?? PHYSICS_TASK_WIDTH, PHYSICS_TASK_WIDTH, Math.min(270, activeLayout.width - 32))
     const id = createId()
-    const spawnX = activeLayout.machine.left + activeLayout.machine.width * 0.14
+    const spawnX = clamp(
+      activeLayout.machine.left + activeLayout.machine.width * 0.14,
+      blockWidth / 2 + 8,
+      activeLayout.width - blockWidth / 2 - 8,
+    )
     const spawnY = activeLayout.machine.top + activeLayout.machine.height + PHYSICS_TASK_HEIGHT / 2 + 12
-    const body = Matter.Bodies.rectangle(spawnX, spawnY, PHYSICS_TASK_WIDTH, PHYSICS_TASK_HEIGHT, {
+    const body = Matter.Bodies.rectangle(spawnX, spawnY, blockWidth, PHYSICS_TASK_HEIGHT, {
       friction: 0.72,
       frictionAir: 0.025,
       restitution: 0.18,
@@ -286,7 +291,7 @@ export const useMatterWorld = (
       color: draft.color,
       durationMinutes: draft.durationMinutes,
       durationLabel: draft.durationLabel,
-      width: PHYSICS_TASK_WIDTH,
+      width: blockWidth,
       height: PHYSICS_TASK_HEIGHT,
     })
     bodiesRef.current.set(id, body)

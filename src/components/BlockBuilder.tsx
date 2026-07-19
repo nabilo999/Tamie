@@ -9,9 +9,10 @@ import {
 type BlockBuilderProps = {
   isManufacturing: boolean
   onCreateBlock: (draft: TaskDraft) => void
+  maxDurationMinutes?: number
 }
 
-export function BlockBuilder({ isManufacturing, onCreateBlock }: BlockBuilderProps) {
+export function BlockBuilder({ isManufacturing, onCreateBlock, maxDurationMinutes }: BlockBuilderProps) {
   const [activityName, setActivityName] = useState('')
   const [durationValue, setDurationValue] = useState('1')
   const [color, setColor] = useState('#ff8a66')
@@ -32,8 +33,8 @@ export function BlockBuilder({ isManufacturing, onCreateBlock }: BlockBuilderPro
       return
     }
 
-    if (!isValidDuration(durationMinutes)) {
-      setError('Use a duration from 10m to 14h.')
+    if (!isValidDuration(durationMinutes) || (maxDurationMinutes !== undefined && durationMinutes > maxDurationMinutes)) {
+      setError(`Use a duration from 10m to ${maxDurationMinutes ? formatDurationLabel(maxDurationMinutes) : '14h'}.`)
       return
     }
 

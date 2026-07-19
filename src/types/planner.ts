@@ -50,6 +50,30 @@ export type PlannerSettings = {
   allowOverlap: boolean
 }
 
+export type PlannerMode = 'weekly' | 'itinerary'
+
+export type PlannerViewConfig = {
+  mode: PlannerMode
+  dayLabels: string[]
+  startHour: number
+  endHour: number
+  title: string
+}
+
+export type SavedSchedule = {
+  id: string
+  name: string
+  savedAt: string
+  config: PlannerViewConfig
+  events: ScheduledEvent[]
+}
+
+export type OneTimeCalendarEvent = {
+  title: string
+  start: Date
+  end: Date
+}
+
 export type FactoryRect = {
   left: number
   top: number
