@@ -3,6 +3,7 @@ import { RefObject, useCallback, useEffect, useMemo, useRef, useState } from 're
 import {
   FactoryLayout,
   FactoryRect,
+  DispenserType,
   PHYSICS_TASK_HEIGHT,
   PHYSICS_TASK_WIDTH,
   PhysicsTask,
@@ -81,6 +82,7 @@ export type MatterWorldControls = {
 export const useMatterWorld = (
   factoryRef: RefObject<HTMLDivElement | null>,
   isFactoryVisible = true,
+  dispenserType: DispenserType = 'cannon',
 ): MatterWorldControls => {
   const engineRef = useRef<Matter.Engine | null>(null)
   const runnerRef = useRef<Matter.Runner | null>(null)
@@ -199,10 +201,10 @@ export const useMatterWorld = (
       }),
     ]
 
-    const staticBodies = [machineBody, conveyorBody, ...walls]
+    const staticBodies = dispenserType === 'cannon' ? [machineBody, conveyorBody, ...walls] : walls
     staticBodiesRef.current = staticBodies
     Matter.Composite.add(engine.world, staticBodies)
-  }, [layout])
+  }, [dispenserType, layout])
 
   useEffect(() => {
     let frameId = 0
@@ -265,11 +267,14 @@ export const useMatterWorld = (
     const blockWidth = clamp(preferredWidth ?? PHYSICS_TASK_WIDTH, PHYSICS_TASK_WIDTH, Math.min(270, activeLayout.width - 32))
     const id = createId()
     const spawnX = clamp(
-      activeLayout.machine.left + activeLayout.machine.width * 0.14,
+      activeLayout.machine.left + activeLayout.machine.width * (dispenserType === 'conveyor' ? 0.2 : 0.14),
       blockWidth / 2 + 8,
       activeLayout.width - blockWidth / 2 - 8,
     )
-    const spawnY = activeLayout.machine.top + activeLayout.machine.height + PHYSICS_TASK_HEIGHT / 2 + 12
+    const spawnY =
+      dispenserType === 'conveyor'
+        ? activeLayout.machine.top + activeLayout.machine.height * 0.84
+        : activeLayout.machine.top + activeLayout.machine.height + PHYSICS_TASK_HEIGHT / 2 + 12
     const body = Matter.Bodies.rectangle(spawnX, spawnY, blockWidth, PHYSICS_TASK_HEIGHT, {
       friction: 0.72,
       frictionAir: 0.025,
@@ -298,7 +303,7 @@ export const useMatterWorld = (
     Matter.Composite.add(engine.world, body)
 
     return id
-  }, [])
+  }, [dispenserType])
 
   const spawnBlockAtClientPoint = useCallback(
     (draft: TaskDraft & { id?: string }, clientX: number, clientY: number) => {

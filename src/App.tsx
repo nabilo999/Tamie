@@ -1,13 +1,14 @@
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react'
-import calendarIcon from './assets/calandar.png'
 import googleCalendarIcon from './assets/google_cal.png'
 import outlookCalendarIcon from './assets/outlook_cal.png'
+import calendarIcon from './assets/calandar.png'
 import pdfIcon from './assets/pdf.png'
 import settingsIcon from './assets/settings.png'
 import trashCanImage from './assets/trashcan.png'
 import trashCanLidImage from './assets/trashcan_lid.png'
 import { BlockBuilder } from './components/BlockBuilder'
 import { FactoryArea } from './components/FactoryArea'
+import { CONVEYOR_RELEASE_PROGRESS } from './components/ConveyorDispenser'
 import { LandingPage } from './components/LandingPage'
 import { WeeklySchedule } from './components/WeeklySchedule'
 import { useMatterWorld } from './hooks/useMatterWorld'
@@ -17,6 +18,7 @@ import {
   HOUR_COUNT,
   PlannerSettings,
   PlannerViewConfig,
+  DispenserType,
   PhysicsTask,
   SavedSchedule,
   ScheduledEvent,
@@ -44,6 +46,28 @@ const weeklyConfig: PlannerViewConfig = {
 
 const formatDateLabel = (date: Date) =>
   date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+
+type PlannerIconName = 'home' | 'save' | 'settings' | 'pdf' | 'calendar'
+
+const PlannerIcon = ({ name }: { name: PlannerIconName }) => {
+  const common = { width: 19, height: 19, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
+
+  if (name === 'home') return <svg {...common}><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1Z" /></svg>
+  if (name === 'save') return <svg {...common}><path d="M5 3h12l3 3v15H5Z" /><path d="M8 3v6h8V3M8 21v-7h8v7" /></svg>
+  if (name === 'settings') return <svg {...common}><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-2.12 2.12-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.55V20.3h-3v-.09a1.7 1.7 0 0 0-1.03-1.55A1.7 1.7 0 0 0 8.8 19l-.06.06-2.12-2.12.06-.06A1.7 1.7 0 0 0 7.02 15 1.7 1.7 0 0 0 5.47 14H5.4v-3h.07A1.7 1.7 0 0 0 7.02 10 1.7 1.7 0 0 0 6.68 8.1l-.06-.06L8.74 5.9l.06.06A1.7 1.7 0 0 0 10.68 6.3a1.7 1.7 0 0 0 1.03-1.55V4.7h3v.05a1.7 1.7 0 0 0 1.03 1.55 1.7 1.7 0 0 0 1.88-.34l.06-.06 2.12 2.12-.06.06A1.7 1.7 0 0 0 19.4 10a1.7 1.7 0 0 0 1.55 1h.05v3h-.05A1.7 1.7 0 0 0 19.4 15Z" /></svg>
+  if (name === 'pdf') return <svg {...common}><path d="M6 2h8l4 4v16H6Z" /><path d="M14 2v5h5M8 16h8M8 12h5" /></svg>
+  return <svg {...common}><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M7 3v4M17 3v4M3 10h18M8 14h3M8 17h6" /></svg>
+}
+
+const getCssDurationMs = (element: Element | null, variableName: string, fallbackMs: number) => {
+  if (!element) return fallbackMs
+
+  const value = window.getComputedStyle(element).getPropertyValue(variableName).trim()
+  const match = value.match(/^(\d*\.?\d+)(ms|s)$/)
+
+  if (!match) return fallbackMs
+  return Number(match[1]) * (match[2] === 's' ? 1000 : 1)
+}
 
 const createItineraryConfig = (startValue: string, endValue: string, startHour: number, endHour: number): PlannerViewConfig => {
   const start = new Date(`${startValue}T12:00:00`)
@@ -340,11 +364,13 @@ function App() {
   const [activeScreen, setActiveScreen] = useState<'landing' | 'planner' | 'library'>('landing')
   const [plannerConfig, setPlannerConfig] = useState<PlannerViewConfig>(weeklyConfig)
   const [savedSchedules, setSavedSchedules] = useState<SavedSchedule[]>([])
-  const [landingModal, setLandingModal] = useState<'schedule' | 'itinerary' | 'event' | null>(null)
+  const [landingModal, setLandingModal] = useState<'schedule' | 'itinerary' | 'event' | 'shells' | null>(null)
+  const [dispenserType, setDispenserType] = useState<DispenserType>('cannon')
+  const [manufacturingDraft, setManufacturingDraft] = useState<TaskDraft | null>(null)
   const [itineraryError, setItineraryError] = useState('')
   const [oneTimeStatus, setOneTimeStatus] = useState('')
   const [isSavingOneTime, setIsSavingOneTime] = useState(false)
-  const physics = useMatterWorld(factoryRef, activeScreen === 'planner')
+  const physics = useMatterWorld(factoryRef, activeScreen === 'planner', dispenserType)
   const [settings, setSettings] = useState<PlannerSettings>({
     showTimeOnBlock: false,
     allowOverlap: false,
@@ -368,6 +394,13 @@ function App() {
     (draft: TaskDraft) => {
       setMachineActive(true)
       setIsManufacturing(true)
+      setManufacturingDraft(draft)
+
+      const conveyorDurationMs = getCssDurationMs(
+        factoryRef.current?.querySelector('.conveyor-dispenser') ?? null,
+        '--conveyor-run-duration',
+        2200,
+      )
 
       const scheduleRect = scheduleGridRef.current?.getBoundingClientRect()
       const preferredWidth =
@@ -377,16 +410,17 @@ function App() {
 
       const spawnTimer = window.setTimeout(() => {
         physics.spawnBlock(draft, preferredWidth)
-      }, 500)
+      }, dispenserType === 'conveyor' ? Math.round(conveyorDurationMs * CONVEYOR_RELEASE_PROGRESS) : 500)
 
       const settleTimer = window.setTimeout(() => {
         setMachineActive(false)
         setIsManufacturing(false)
-      }, 760)
+        setManufacturingDraft(null)
+      }, dispenserType === 'conveyor' ? conveyorDurationMs : 760)
 
       manufactureTimersRef.current.push(spawnTimer, settleTimer)
     },
-    [physics, plannerConfig],
+    [dispenserType, physics, plannerConfig],
   )
 
   const handleScheduleBlock = useCallback(
@@ -571,7 +605,15 @@ function App() {
       setActiveScreen('library')
       return
     }
-    setLandingModal(action === 'Create a New Schedule' ? 'schedule' : action === 'Create an Itinerary' ? 'itinerary' : 'event')
+    setLandingModal(
+      action === 'Shells'
+        ? 'shells'
+        : action === 'Create a New Schedule'
+          ? 'schedule'
+          : action === 'Create an Itinerary'
+            ? 'itinerary'
+            : 'event',
+    )
     setOneTimeStatus('')
   }, [])
 
@@ -651,7 +693,11 @@ function App() {
         {landingModal ? (
           <div className="fixed inset-0 z-[120] grid place-items-center bg-[#3f3028]/35 p-4" role="dialog" aria-modal="true" onClick={() => setLandingModal(null)}>
             <section className="w-full max-w-lg rounded-[22px] border border-[#f0d4bd] bg-[#fff8ee] p-6 shadow-[0_24px_64px_rgba(76,49,33,0.25)]" onClick={(event) => event.stopPropagation()}>
-              <div className="mb-5 flex items-start justify-between gap-4"><div><h2 className="text-2xl font-extrabold text-[#3f3c3b]">{landingModal === 'schedule' ? 'Create a schedule' : landingModal === 'itinerary' ? 'Plan a trip' : 'Add a one-time event'}</h2><p className="mt-1 text-sm font-semibold text-[#74655b]">{landingModal === 'schedule' ? 'Choose a starting point for your next plan.' : landingModal === 'itinerary' ? 'Set the days and rhythm for your trip.' : 'Send one dated event straight to your calendar.'}</p></div><button className="rounded-lg px-2 text-xl text-[#766358] hover:bg-[#f7dfcf]" onClick={() => setLandingModal(null)} aria-label="Close">×</button></div>
+              <div className="mb-5 flex items-start justify-between gap-4"><div><h2 className="text-2xl font-extrabold text-[#3f3c3b]">{landingModal === 'shells' ? 'Choose your dispenser' : landingModal === 'schedule' ? 'Create a schedule' : landingModal === 'itinerary' ? 'Plan a trip' : 'Add a one-time event'}</h2><p className="mt-1 text-sm font-semibold text-[#74655b]">{landingModal === 'shells' ? 'Pick the machine that sends your schedule blocks into the workspace.' : landingModal === 'schedule' ? 'Choose a starting point for your next plan.' : landingModal === 'itinerary' ? 'Set the days and rhythm for your trip.' : 'Send one dated event straight to your calendar.'}</p></div><button className="rounded-lg px-2 text-xl text-[#766358] hover:bg-[#f7dfcf]" onClick={() => setLandingModal(null)} aria-label="Close">×</button></div>
+              {landingModal === 'shells' ? <div className="grid gap-3 sm:grid-cols-2">
+                <button type="button" className={`rounded-2xl border-2 p-4 text-left transition hover:-translate-y-0.5 ${dispenserType === 'cannon' ? 'border-[#ff9b78] bg-[#fff0e4] shadow-[0_5px_0_#e87860]' : 'border-[#edd8c7] bg-white/70'}`} onClick={() => { setDispenserType('cannon'); setLandingModal(null) }}><span className="mb-3 grid h-20 place-items-center rounded-xl bg-[#ffad91] text-4xl">◖</span><strong className="block text-[#4a3e38]">Cannon</strong><span className="mt-1 block text-xs font-semibold text-[#7c695e]">The original quick-launch dispenser.</span></button>
+                <button type="button" className={`rounded-2xl border-2 p-4 text-left transition hover:-translate-y-0.5 ${dispenserType === 'conveyor' ? 'border-[#ff9b78] bg-[#fff0e4] shadow-[0_5px_0_#e87860]' : 'border-[#edd8c7] bg-white/70'}`} onClick={() => { setDispenserType('conveyor'); setLandingModal(null) }}><span className="mb-3 grid h-20 place-items-center rounded-xl bg-[#f0e1cf] text-4xl">⌒</span><strong className="block text-[#4a3e38]">Overhead conveyor</strong><span className="mt-1 block text-xs font-semibold text-[#7c695e]">Carries each block around the loop before release.</span></button>
+              </div> : null}
               {landingModal === 'schedule' ? <div className="grid gap-3 sm:grid-cols-3">
                 <button className="rounded-2xl border-2 border-[#ff9b78] bg-[#fff0e4] p-4 text-left shadow-[0_5px_0_#e87860] transition hover:-translate-y-0.5" onClick={() => openFreshPlanner()}><strong className="block text-[#4a3e38]">Start empty</strong><span className="mt-1 block text-xs font-semibold text-[#7c695e]">Build a fresh weekly rhythm.</span></button>
                 {['Start from template', 'Import a schedule'].map((label) => <button key={label} disabled className="rounded-2xl border border-[#edd8c7] bg-white/60 p-4 text-left opacity-60"><strong className="block text-[#4a3e38]">{label}</strong><span className="mt-1 block text-xs font-semibold text-[#7c695e]">Coming soon</span></button>)}
@@ -672,7 +718,7 @@ function App() {
   if (activeScreen === 'library') return <main className="min-h-screen bg-[#fff0e4] p-5 text-[#3f3c3b]"><header className="mx-auto flex max-w-5xl items-center justify-between"><div><p className="text-sm font-bold text-[#a66b55]">Tamie library</p><h1 className="text-3xl font-extrabold">My Schedules</h1></div><button className="rounded-xl bg-white px-4 py-2 font-bold shadow-sm" onClick={() => setActiveScreen('landing')}>Home</button></header><section className="mx-auto mt-8 grid max-w-5xl gap-4 sm:grid-cols-2 lg:grid-cols-3">{savedSchedules.length ? savedSchedules.map((saved) => <article key={saved.id} className="rounded-[20px] border border-[#f0d8c5] bg-[#fffaf0] p-5 shadow-[0_8px_22px_rgba(101,65,43,0.11)]"><p className="text-xs font-extrabold uppercase tracking-wide text-[#a66b55]">{saved.config.mode === 'itinerary' ? 'Itinerary' : 'Weekly plan'}</p><h2 className="mt-1 text-xl font-extrabold">{saved.name}</h2><p className="mt-1 text-sm font-semibold text-[#75645a]">Saved {new Date(saved.savedAt).toLocaleDateString()}</p><div className="mt-5 flex gap-2"><button className="rounded-lg bg-[#ff8a70] px-3 py-2 text-sm font-extrabold text-white" onClick={() => handleOpenSaved(saved)}>Open</button><button className="rounded-lg bg-[#f8dfd0] px-3 py-2 text-sm font-extrabold" onClick={() => { const name = window.prompt('Rename schedule', saved.name)?.trim(); if (name) setSavedSchedules((items) => items.map((item) => item.id === saved.id ? { ...item, name } : item)) }}>Rename</button><button className="rounded-lg px-2 text-sm font-bold text-[#a34c43]" onClick={() => setSavedSchedules((items) => items.filter((item) => item.id !== saved.id))}>Delete</button></div></article>) : <div className="rounded-[20px] border border-dashed border-[#e6c8b3] bg-[#fffaf0]/70 p-8 text-center font-semibold text-[#766358] sm:col-span-2 lg:col-span-3">Your saved schedules will appear here. Build a plan, then use “Save to My Schedules.”</div>}</section></main>
 
   return (
-    <main className="h-screen w-screen overflow-auto bg-[#fff0e4] text-planner-ink lg:overflow-hidden">
+    <main className="h-screen w-screen overflow-auto bg-[#fcfaf6] text-slate-700 lg:overflow-hidden">
       <div className="flex min-h-full flex-col gap-4 p-3 lg:relative lg:block lg:h-full lg:p-0">
         <div className="min-h-[680px] lg:absolute lg:left-0 lg:top-0 lg:z-20 lg:h-[78%] lg:min-h-0 lg:w-[68.5%]">
           <WeeklySchedule
@@ -688,47 +734,54 @@ function App() {
             onTrashProximityChange={setIsTrashOpen}
           />
         </div>
-        <div className="flex gap-1 lg:absolute lg:right-0 lg:top-0 lg:z-40 lg:h-10 lg:w-[31.1%]">
+        <div className="planner-toolbar flex lg:absolute lg:z-40 lg:w-[calc(31.1%-24px)]">
           <button
             type="button"
-            className="flex flex-1 items-center justify-center gap-2 bg-white/80 px-3 text-sm font-semibold text-[#3f3c3b] shadow-sm transition hover:bg-white"
+            className="planner-icon-button"
+            data-tooltip="Go to home"
+            aria-label="Go to home"
             onClick={() => setActiveScreen('landing')}
           >
-            Home
+            <PlannerIcon name="home" />
           </button>
           <button
             type="button"
-            className="flex flex-1 items-center justify-center gap-2 bg-[#ff8a70] px-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#ff765d]"
+            className="planner-icon-button"
+            data-tooltip="Save schedule"
+            aria-label="Save schedule"
             onClick={handleSaveSnapshot}
           >
-            Save Schedule
+            <PlannerIcon name="save" />
           </button>
           <button
             type="button"
-            className="flex flex-1 items-center justify-center gap-2 bg-white/80 px-3 text-sm font-semibold text-[#3f3c3b] shadow-sm transition hover:bg-white"
+            className="planner-icon-button"
+            data-tooltip="Settings"
+            aria-label="Settings"
             onClick={() => setIsSettingsOpen(true)}
           >
-            <img className="h-5 w-5 object-contain" src={settingsIcon} alt="" aria-hidden="true" />
-            Settings
+            <img className="h-[18px] w-[18px] object-contain" src={settingsIcon} alt="" aria-hidden="true" />
           </button>
           <button
             type="button"
-            className="flex flex-1 items-center justify-center gap-2 bg-white/80 px-3 text-sm font-semibold text-[#3f3c3b] shadow-sm transition hover:bg-white"
+            className="planner-icon-button"
+            data-tooltip="Save as PDF"
+            aria-label="Save as PDF"
             onClick={handleSaveAsPdf}
           >
-            <img className="h-4 w-4 object-contain" src={pdfIcon} alt="" aria-hidden="true" />
-            Save as PDF
+            <img className="h-[17px] w-[17px] object-contain" src={pdfIcon} alt="" aria-hidden="true" />
           </button>
           <button
             type="button"
-            className="flex flex-1 items-center justify-center gap-2 bg-white/80 px-3 text-sm font-semibold text-[#3f3c3b] shadow-sm transition hover:bg-white"
+            className="planner-icon-button"
+            data-tooltip="Save to calendar"
+            aria-label="Save to calendar"
             onClick={handleOpenCalendarModal}
           >
-            <img className="h-4 w-4 object-contain" src={calendarIcon} alt="" aria-hidden="true" />
-            Save to Calendar
+            <img className="h-[17px] w-[17px] object-contain" src={calendarIcon} alt="" aria-hidden="true" />
           </button>
         </div>
-        <div className="min-h-[250px] lg:absolute lg:right-0 lg:top-10 lg:z-30 lg:h-[32%] lg:min-h-0 lg:w-[31.1%]">
+        <div className="planner-builder-panel min-h-[230px] lg:absolute lg:right-3 lg:z-30 lg:h-[29%] lg:min-h-0 lg:w-[calc(31.1%-24px)]">
           <BlockBuilder
             isManufacturing={isManufacturing}
             onCreateBlock={handleCreateBlock}
@@ -746,6 +799,8 @@ function App() {
             trashRef={trashRef}
             physics={physics}
             machineActive={machineActive}
+            dispenserType={dispenserType}
+            manufacturingDraft={manufacturingDraft}
             onScheduleBlock={handleScheduleBlock}
             onTrashProximityChange={setIsTrashOpen}
             plannerConfig={plannerConfig}
@@ -755,7 +810,7 @@ function App() {
 
       <div
         ref={trashRef}
-        className={`trash-zone fixed bottom-5 left-5 z-[90] h-24 w-24 ${isTrashOpen ? 'trash-zone-open' : ''}`}
+        className={`trash-zone fixed bottom-4 left-4 z-[90] h-[72px] w-[72px] ${isTrashOpen ? 'trash-zone-open' : ''}`}
         aria-hidden="true"
       >
         <img className="trash-lid" src={trashCanLidImage} alt="" />

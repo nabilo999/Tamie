@@ -2,6 +2,7 @@ import { CSSProperties, RefObject } from 'react'
 import { MatterWorldControls } from '../hooks/useMatterWorld'
 import { useDragAndSnap } from '../hooks/useDragAndSnap'
 import { PhysicsTask, PlannerViewConfig, ScheduleSnap } from '../types/planner'
+import { getBlockTextColor } from '../utils/blockColor'
 
 type TaskBlockProps = {
   block: PhysicsTask
@@ -54,6 +55,7 @@ export function TaskBlock({
       style={{
         ...(visualStyle ?? physicsStyle),
         backgroundColor: block.color,
+        color: getBlockTextColor(block.color),
         opacity: isSnapping ? 0.98 : 1,
       }}
       data-dragging={isDragging}
@@ -61,7 +63,7 @@ export function TaskBlock({
       aria-label={`Drag ${block.activityName}`}
       {...bind}
     >
-      <span className="max-w-full truncate">{block.activityName}</span>
+      <span className="task-block-label max-w-full truncate">{block.activityName}</span>
     </button>
   )
 }

@@ -5,6 +5,29 @@
 :root {
   color: #35313f;
   background: #fff0e4;
+  /* Planner block tuning controls. */
+  --planner-factory-block-radius: 12px;
+  --planner-schedule-block-radius: 12px;
+  --planner-schedule-block-radius-quarter: 5px;
+  --planner-schedule-block-radius-half: 6px;
+  --planner-schedule-block-radius-three-quarter: 8px;
+  /* Schedule expand button tuning controls. */
+  --schedule-expand-right: 3px;
+  --schedule-expand-bottom: 0px;
+  --schedule-expand-size: 24px;
+  /* Create Block button tuning controls. */
+  --create-block-background: #ff6b63;
+  --create-block-hover-background: #fc5951;
+  --create-block-text-color: #ffffff;
+  --create-block-border-color: transparent;
+  --create-block-shadow-color: rgba(196, 196, 196, 0.38);
+  --create-block-radius: 999px;
+  /* Create-area tab and panel placement controls. */
+  --planner-toolbar-top: 8px;
+  --planner-toolbar-right: 12px;
+  --planner-toolbar-gap: 6px;
+  --planner-toolbar-icon-size: 38px;
+  --planner-builder-top: 48px;
   font-family:
     Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI',
     sans-serif;
@@ -93,6 +116,8 @@ input {
   display: flex;
   width: max-content;
   animation: landing-conveyor-move 23s linear infinite;
+  /* Start slightly into the belt so the first paint is populated with hanging blocks. */
+  animation-delay: -12s;
   scale: var(--landing-conveyor-scale);
   transform-origin: center top;
   will-change: transform;
@@ -189,6 +214,7 @@ input {
   align-content: center;
   justify-items: center;
   text-align: center;
+  pointer-events: none;
   transform: translate(-50%, calc(-50% + var(--landing-hero-offset-y))) scale(var(--landing-hero-scale));
   transform-origin: center;
 }
@@ -720,6 +746,7 @@ input {
   overflow: hidden;
   position: relative;
   z-index: 2;
+  border-radius: var(--planner-schedule-block-radius);
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
 }
 
@@ -727,12 +754,13 @@ input {
   position: fixed;
   overflow: hidden;
   z-index: 120;
+  border-radius: var(--planner-schedule-block-radius);
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
   will-change: left, top, width, height, transform;
 }
 
 .scheduled-event--quarter {
-  border-radius: 5px !important;
+  border-radius: var(--planner-schedule-block-radius-quarter) !important;
   font-size: 8px !important;
   line-height: 1 !important;
   padding-left: 4px !important;
@@ -744,7 +772,7 @@ input {
 }
 
 .scheduled-event--half {
-  border-radius: 6px !important;
+  border-radius: var(--planner-schedule-block-radius-half) !important;
   font-size: 9px !important;
   line-height: 1.05 !important;
   padding-left: 5px !important;
@@ -758,7 +786,7 @@ input {
 }
 
 .scheduled-event--three-quarter {
-  border-radius: 8px !important;
+  border-radius: var(--planner-schedule-block-radius-three-quarter) !important;
   font-size: 10px !important;
   line-height: 1.08 !important;
   padding-left: 6px !important;
@@ -773,10 +801,10 @@ input {
 
 .weekly-schedule-surface--expanded {
   border-radius: 24px;
-  background: rgba(255, 250, 240, 0.95);
+  background: rgba(255, 255, 255, 0.97);
   box-shadow:
-    10px 14px 0 rgba(103, 82, 66, 0.18),
-    0 22px 44px rgba(71, 48, 34, 0.2);
+    10px 14px 0 rgba(100, 116, 139, 0.14),
+    0 22px 44px rgba(51, 65, 85, 0.16);
 }
 
 .weekly-schedule-surface--expanded:not(.weekly-schedule-surface--itinerary) > div {
@@ -786,7 +814,7 @@ input {
 }
 
 .itinerary-schedule-scroll {
-  scrollbar-color: #d89d7d #fff4e9;
+  scrollbar-color: #94a3b8 #f1f5f9;
   scrollbar-width: thin;
 }
 
@@ -797,13 +825,13 @@ input {
 .itinerary-schedule-scroll::-webkit-scrollbar-track {
   margin: 0 14px;
   border-radius: 999px;
-  background: #fff4e9;
+  background: #f1f5f9;
 }
 
 .itinerary-schedule-scroll::-webkit-scrollbar-thumb {
-  border: 3px solid #fff4e9;
+  border: 3px solid #f1f5f9;
   border-radius: 999px;
-  background: linear-gradient(90deg, #f8ae8d, #e9896e);
+  background: linear-gradient(90deg, #a5b4c7, #7c8ca3);
 }
 
 .weekly-schedule-surface--expanded .schedule-day-label {
@@ -835,6 +863,10 @@ input {
 
 .schedule-expand-button {
   appearance: none;
+  right: var(--schedule-expand-right) !important;
+  bottom: var(--schedule-expand-bottom) !important;
+  width: var(--schedule-expand-size) !important;
+  height: var(--schedule-expand-size) !important;
   background: transparent;
   border: 0;
   box-shadow: none;
@@ -919,12 +951,196 @@ input {
 
 .task-block {
   touch-action: none;
+  border-radius: var(--planner-factory-block-radius);
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
   will-change: transform, left, top;
 }
 
 .factory-backdrop {
-  background: linear-gradient(180deg, rgba(255, 246, 236, 0.28), rgba(255, 229, 209, 0.1));
+  background: transparent;
+}
+
+.planner-toolbar {
+  gap: var(--planner-toolbar-gap);
+  justify-content: center;
+}
+
+.create-block-button {
+  border: 1px solid var(--create-block-border-color);
+  border-radius: var(--create-block-radius);
+  background: var(--create-block-background);
+  box-shadow: 0 4px 10px var(--create-block-shadow-color);
+  color: var(--create-block-text-color);
+  text-shadow: 0 1px 0 var(--create-block-shadow-color);
+}
+
+.create-block-button:hover {
+  background: var(--create-block-hover-background);
+}
+
+.planner-icon-button {
+  position: relative;
+  display: grid;
+  width: var(--planner-toolbar-icon-size);
+  height: var(--planner-toolbar-icon-size);
+  flex: none;
+  place-items: center;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: rgba(255, 253, 249, 0.96);
+  box-shadow: 0 3px 10px rgba(51, 65, 85, 0.07);
+  color: #64748b;
+  transition: transform 160ms ease, border-color 160ms ease, background 160ms ease, color 160ms ease;
+}
+
+.planner-icon-button:hover {
+  border-color: #fec4b4;
+  background: #fff8f5;
+  color: #e16e55;
+  transform: translateY(-1px);
+}
+
+.planner-icon-button--primary {
+  border-color: #ff8468;
+  background: #ff8468;
+  color: #fff;
+}
+
+.planner-icon-button--primary:hover {
+  border-color: #ff7254;
+  background: #ff7254;
+  color: #fff;
+}
+
+@media (min-width: 1024px) {
+  .planner-toolbar {
+    top: var(--planner-toolbar-top);
+    right: var(--planner-toolbar-right);
+  }
+
+  .planner-builder-panel {
+    top: var(--planner-builder-top);
+  }
+}
+
+.planner-icon-button::after {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  z-index: 60;
+  width: max-content;
+  max-width: 150px;
+  border-radius: 7px;
+  background: #334155;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.18);
+  color: white;
+  content: attr(data-tooltip);
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0;
+  padding: 5px 8px;
+  pointer-events: none;
+  transform: translate(-50%, -3px);
+  transition: opacity 140ms ease, transform 140ms ease;
+  visibility: hidden;
+}
+
+.planner-icon-button:hover::after,
+.planner-icon-button:focus-visible::after {
+  opacity: 1;
+  transform: translate(-50%, 0);
+  visibility: visible;
+}
+
+.conveyor-dispenser {
+  /*
+   * Conveyor tuning controls
+   * The arm follows one continuous C-shaped SVG curve, rather than interpolating waypoints.
+   */
+  --conveyor-rail-left: 0%;
+  --conveyor-rail-top: 10%;
+  --conveyor-rail-width: 168%;
+  --conveyor-rail-height: 100%;
+  --conveyor-rail-scale-x: 1.3;
+  --conveyor-rail-scale-y: 1;
+  --conveyor-arm-scale: .55;
+  --conveyor-arm-width: 29%;
+  --conveyor-arm-min-width: 82px;
+  --conveyor-run-duration: 5.2s;
+  /* Continuous arm-path geometry (SVG units, 0-120 wide and 0-100 high). */
+  --conveyor-path-start-x: 120;
+  --conveyor-path-turn-x: 20;
+  --conveyor-path-outer-x: 10;
+  --conveyor-path-lower-y: 35.5;
+  --conveyor-path-upper-y: -17.8;
+  z-index: 1;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.conveyor-dispenser-rail {
+  position: absolute;
+  left: var(--conveyor-rail-left);
+  top: var(--conveyor-rail-top);
+  width: var(--conveyor-rail-width);
+  height: var(--conveyor-rail-height);
+  object-fit: fill;
+  filter: drop-shadow(0 8px 12px rgba(71, 55, 43, 0.15));
+  transform: scale(var(--conveyor-rail-scale-x), var(--conveyor-rail-scale-y));
+  transform-origin: center;
+}
+
+.conveyor-dispenser-carrier {
+  position: absolute;
+  z-index: 2;
+  left: 120%;
+  top: 68%;
+  width: var(--conveyor-arm-width);
+  min-width: var(--conveyor-arm-min-width);
+  transform: translateX(-50%) scale(var(--conveyor-arm-scale));
+  will-change: left, top;
+}
+
+.conveyor-dispenser-motion-layer,
+.conveyor-dispenser-motion-guide {
+  position: absolute;
+  left: var(--conveyor-rail-left);
+  top: var(--conveyor-rail-top);
+  width: var(--conveyor-rail-width);
+  height: var(--conveyor-rail-height);
+  overflow: visible;
+  transform: scale(var(--conveyor-rail-scale-x), var(--conveyor-rail-scale-y));
+  transform-origin: center;
+}
+
+.conveyor-dispenser-motion-guide {
+  visibility: hidden;
+}
+
+.conveyor-dispenser-arm {
+  display: block;
+  width: 100%;
+  height: auto;
+  filter: drop-shadow(0 7px 7px rgba(55, 43, 35, 0.18));
+}
+
+.conveyor-dispenser-block {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  top: 0;
+  overflow: hidden;
+  border-radius: 9px;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 40px;
+  padding: 0 12px;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  box-shadow: 0 2px 4px rgba(86, 58, 39, 0.14);
+  transform: translateX(-50%);
 }
 
 .conveyor-stripes {
@@ -967,9 +1183,9 @@ input {
 .trash-lid {
   position: absolute;
   left: 50%;
-  bottom: 84px;
+  bottom: 63px;
   z-index: 2;
-  width: 82px;
+  width: 62px;
   height: auto;
   object-fit: contain;
   transform: translateX(-50%);
@@ -982,7 +1198,7 @@ input {
   left: 50%;
   bottom: 0;
   z-index: 1;
-  width: 82px;
+  width: 62px;
   height: auto;
   object-fit: contain;
   transform: translateX(-50%);

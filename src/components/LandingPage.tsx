@@ -24,12 +24,73 @@ type ActionCard = {
   delay: string
 }
 
-const conveyorBlocks: ConveyorBlock[] = [
+// Edit this catalog to add, remove, or rename the activities shown on the landing conveyor.
+// The conveyor shuffles this catalog into a full belt, so an arm keeps its block until it
+// travels off screen and the entire catalog is shown before the belt loops.
+export const LANDING_CONVEYOR_BLOCKS: ConveyorBlock[] = [
   { label: 'Gym', color: '#58c870', swayDelay: '-0.6s' },
   { label: 'Study', color: '#ffae26', swayDelay: '-1.8s' },
   { label: 'Office', color: '#3d9ff2', swayDelay: '-1.1s' },
-  { label: 'Hello!', color: '#9a78dc', swayDelay: '-2.4s' },
+  { label: 'Morning routine', color: '#f28b75', swayDelay: '-2.4s' },
+  { label: 'Night routine', color: '#7566c9', swayDelay: '-0.2s' },
+  { label: 'Skin routine', color: '#ef89b0', swayDelay: '-1.5s' },
+  { label: 'Breakfast', color: '#f6b63e', swayDelay: '-2.2s' },
+  { label: 'Lunch', color: '#ff8d4b', swayDelay: '-0.9s' },
+  { label: 'Dinner', color: '#df695b', swayDelay: '-1.3s' },
+  { label: 'Meal prep', color: '#d89639', swayDelay: '-2.7s' },
+  { label: 'Walk', color: '#4ebf8a', swayDelay: '-0.4s' },
+  { label: 'Run', color: '#48a7d4', swayDelay: '-1.9s' },
+  { label: 'Yoga', color: '#a873d0', swayDelay: '-2.5s' },
+  { label: 'Stretch', color: '#59c9bf', swayDelay: '-0.7s' },
+  { label: 'Meditate', color: '#7e94d8', swayDelay: '-1.6s' },
+  { label: 'Read', color: '#c9814d', swayDelay: '-2.1s' },
+  { label: 'Journal', color: '#b67a9d', swayDelay: '-0.3s' },
+  { label: 'Deep work', color: '#4b92cf', swayDelay: '-1.4s' },
+  { label: 'Emails', color: '#6b9ad0', swayDelay: '-2.6s' },
+  { label: 'Team meeting', color: '#5d80cd', swayDelay: '-0.8s' },
+  { label: 'Class', color: '#8164c5', swayDelay: '-1.7s' },
+  { label: 'Homework', color: '#e79a3e', swayDelay: '-2.3s' },
+  { label: 'Practice', color: '#dc7c99', swayDelay: '-0.5s' },
+  { label: 'Creative time', color: '#bd6cce', swayDelay: '-1.2s' },
+  { label: 'Side project', color: '#35a8a2', swayDelay: '-2.8s' },
+  { label: 'Plan tomorrow', color: '#6c78b9', swayDelay: '-1s' },
+  { label: 'Clean up', color: '#55bba0', swayDelay: '-2s' },
+  { label: 'Laundry', color: '#70aee7', swayDelay: '-0.1s' },
+  { label: 'Groceries', color: '#80b84f', swayDelay: '-1.6s' },
+  { label: 'Commute', color: '#6e9bc9', swayDelay: '-2.4s' },
+  { label: 'Call family', color: '#e37285', swayDelay: '-0.6s' },
+  { label: 'Friends', color: '#d865a3', swayDelay: '-1.8s' },
+  { label: 'Date night', color: '#d84f70', swayDelay: '-2.2s' },
+  { label: 'Pet care', color: '#be8b54', swayDelay: '-0.9s' },
+  { label: 'School drop-off', color: '#e69348', swayDelay: '-1.3s' },
+  { label: 'Budget check', color: '#5d9e98', swayDelay: '-2.7s' },
+  { label: 'Wind down', color: '#8872bd', swayDelay: '-0.4s' },
+  { label: 'Sleep', color: '#4b69a9', swayDelay: '-1.9s' },
+  // A few intentionally odd blocks for people who notice the conveyor closely.
+  { label: 'Aliens', color: '#65c94d', swayDelay: '-2.5s' },
+  { label: 'Find a portal', color: '#44b9a1', swayDelay: '-0.7s' },
+  { label: 'Touch grass', color: '#52b95d', swayDelay: '-1.5s' },
+  { label: 'Do not panic', color: '#e36e9b', swayDelay: '-2.1s' },
 ]
+
+const CONVEYOR_SLOTS = 4
+
+const shuffle = <T,>(items: T[]) => {
+  const shuffled = [...items]
+  for (let index = shuffled.length - 1; index > 0; index -= 1) {
+    const randomIndex = Math.floor(Math.random() * (index + 1))
+    ;[shuffled[index], shuffled[randomIndex]] = [shuffled[randomIndex], shuffled[index]]
+  }
+  return shuffled
+}
+
+const createConveyorLanes = () =>
+  shuffle(LANDING_CONVEYOR_BLOCKS).reduce<ConveyorBlock[][]>((lanes, block, index) => {
+    const laneIndex = Math.floor(index / CONVEYOR_SLOTS)
+    if (!lanes[laneIndex]) lanes[laneIndex] = []
+    lanes[laneIndex].push(block)
+    return lanes
+  }, [])
 
 const actionCards: ActionCard[] = [
   {
@@ -109,9 +170,10 @@ const actionStyle = (action: ActionCard): CSSProperties =>
 
 export function LandingPage({ onAction }: LandingPageProps) {
   const [notice, setNotice] = useState('')
+  const [conveyorLanes] = useState(createConveyorLanes)
 
   const handleAction = (action: ActionCard) => {
-    if (['Create a New Schedule', 'Create an Itinerary', 'Add a One-Time Event', 'View Schedules'].includes(action.label)) {
+    if (['Create a New Schedule', 'Create an Itinerary', 'Add a One-Time Event', 'View Schedules', 'Shells'].includes(action.label)) {
       onAction(action.label)
     } else {
       setNotice(`${action.label} is coming soon.`)
@@ -125,11 +187,14 @@ export function LandingPage({ onAction }: LandingPageProps) {
           <img className="landing-rail landing-rail--left" src={rail} alt="" />
           <img className="landing-rail landing-rail--right" src={rail} alt="" />
         </div>
-        <div className="landing-conveyor-track">
-          {[0, 1].map((lane) => (
-            <div className="landing-conveyor-lane" key={lane}>
-              {conveyorBlocks.map((block) => (
-                <div className="landing-conveyor-unit" key={`${lane}-${block.label}`}>
+        <div
+          className="landing-conveyor-track"
+          style={{ animationDuration: `${conveyorLanes.length * 23}s` }}
+        >
+          {[...conveyorLanes, ...conveyorLanes].map((lane, laneIndex) => (
+            <div className="landing-conveyor-lane" key={laneIndex}>
+              {lane.map((block) => (
+                <div className="landing-conveyor-unit" key={`${laneIndex}-${block.label}`}>
                   <img className="landing-conveyor-top" src={topPartArm} alt="" />
                   <div className="landing-conveyor-sway" style={conveyorStyle(block)}>
                     <img className="landing-conveyor-chain" src={chain} alt="" />

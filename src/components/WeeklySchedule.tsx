@@ -26,6 +26,7 @@ import {
   snapScheduleStartOffset,
 } from '../types/planner'
 import expandIcon from '../assets/expand.png'
+import { getBlockTextColor } from '../utils/blockColor'
 
 type WeeklyScheduleProps = {
   events: ScheduledEvent[]
@@ -612,6 +613,7 @@ export function WeeklySchedule({
         zIndex: 1000,
         pointerEvents: 'none',
         backgroundColor: dragState.event.color,
+        color: getBlockTextColor(dragState.event.color),
         borderRadius: dragState.isReturningToPhysics ? 8 : 10,
         transform:
           dragState.mode === 'dragging' && !dragState.isReturningToPhysics
@@ -643,7 +645,7 @@ export function WeeklySchedule({
       <div className="relative h-full min-h-0">
       <section
         ref={isExpandedSurface ? undefined : scheduleExportRef}
-        className={`weekly-schedule-surface relative h-full min-h-0 ${isScrollableItinerary ? 'itinerary-schedule-scroll overflow-x-auto overflow-y-hidden' : 'overflow-hidden'} rounded-[10px] border border-[#f1ddcb] bg-[#fffaf0]/88 shadow-[0_0_18px_rgba(127,84,45,0.11)] backdrop-blur ${
+        className={`weekly-schedule-surface relative h-full min-h-0 ${isScrollableItinerary ? 'itinerary-schedule-scroll overflow-x-auto overflow-y-hidden' : 'overflow-hidden'} rounded-xl border border-[#ece4da] bg-[#fffdf9]/95 shadow-[0_8px_28px_rgba(51,65,85,0.08)] backdrop-blur ${
           isExpandedSurface ? 'weekly-schedule-surface--expanded' : ''
         } ${isItinerary ? 'weekly-schedule-surface--itinerary' : ''}`}
         data-testid={isExpandedSurface ? 'expanded-weekly-schedule' : 'weekly-schedule'}
@@ -660,7 +662,7 @@ export function WeeklySchedule({
             {dayLabels.map((day) => (
               <div
                 key={day}
-                className="schedule-day-label flex items-center justify-center text-xs font-extrabold text-[#575150]"
+                className="schedule-day-label flex items-center justify-center text-xs font-semibold tracking-wide text-slate-600"
               >
                 {day}
               </div>
@@ -671,7 +673,7 @@ export function WeeklySchedule({
             {hourSlots.map((hour, index) => (
               <div
                 key={hour}
-                className="schedule-hour-label absolute right-3 whitespace-nowrap text-xs font-extrabold text-[#575150]"
+                className="schedule-hour-label absolute right-3 whitespace-nowrap text-[11px] font-medium text-slate-500"
                 style={{
                   top: `${(index / hourCount) * 100}%`,
                   transform:
@@ -702,17 +704,17 @@ export function WeeklySchedule({
               {Array.from({ length: dayLabels.length * hourCount }, (_, index) => (
                 <div
                   key={index}
-                  className="border-l border-t border-[#efdccc] bg-transparent transition-colors hover:bg-[#fff4dc]/70"
+                  className="border-l border-t border-slate-200/90 bg-transparent transition-colors hover:bg-sky-50/60"
                 />
               ))}
             </div>
 
             <div className="pointer-events-none absolute inset-0">
-              {dayLabels.map((day, dayIndex) =>
+              {(isItinerary ? [] : dayLabels.slice(0, 1)).map((day, dayIndex) =>
                 snapTicks.map((slot) => (
                   <div
                     key={`${day}-${slot}`}
-                    className="absolute h-px rounded-full bg-[#e3cbb7]"
+                    className="absolute h-px rounded-full bg-slate-300"
                     style={{
                       left: `calc(${(dayIndex / dayLabels.length) * 100}% + 1px)`,
                       top: `${(slot / snapSlotCount) * 100}%`,
@@ -723,8 +725,8 @@ export function WeeklySchedule({
               )}
             </div>
 
-            <div className="pointer-events-none absolute inset-y-0 right-0 w-px bg-[#efdccc]" />
-            <div className="pointer-events-none absolute bottom-0 left-0 right-0 h-px bg-[#efdccc]" />
+            <div className="pointer-events-none absolute inset-y-0 right-0 w-px bg-slate-200" />
+            <div className="pointer-events-none absolute bottom-0 left-0 right-0 h-px bg-slate-200" />
 
             {events.map((event) => {
               const layout = eventLayouts.get(event.id) ?? { column: 0, columns: 1 }
@@ -746,13 +748,13 @@ export function WeeklySchedule({
                   <button
                     type="button"
                     className={`scheduled-event flex h-full w-full touch-none select-none flex-col items-center justify-center rounded-[10px] px-2 text-center text-sm font-bold leading-tight text-white shadow-sm outline-none transition hover:scale-[1.02] focus-visible:ring-4 focus-visible:ring-[#ffd9c8] ${getEventDensityClass(event)}`}
-                    style={{ backgroundColor: event.color }}
+                    style={{ backgroundColor: event.color, color: getBlockTextColor(event.color) }}
                     title={`${event.activityName} - ${event.durationLabel}`}
                     aria-label={`Move ${event.activityName}`}
                     data-testid="scheduled-event"
                     onPointerDown={(pointerEvent) => handleEventPointerDown(event, pointerEvent)}
                   >
-                    <span className="max-w-full truncate">{event.activityName}</span>
+                    <span className="scheduled-event-label max-w-full truncate">{event.activityName}</span>
                     {settings.showTimeOnBlock ? (
                       <span className="scheduled-event-time mt-0.5 max-w-full truncate text-[10px] font-bold opacity-90">
                         {timeLabel}
@@ -784,7 +786,7 @@ export function WeeklySchedule({
         {!isExpandedSurface ? (
           <button
             type="button"
-            className="schedule-expand-button absolute bottom-2 right-2 z-30 grid h-8 w-8 place-items-center rounded-lg bg-[#fffaf0]/95 p-1 shadow-[0_2px_8px_rgba(91,57,37,0.18)] transition hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffd9c8]"
+            className="schedule-expand-button absolute z-30 grid place-items-center rounded-tl-lg bg-[#fffaf0]/95 p-[3px] shadow-[0_2px_8px_rgba(91,57,37,0.18)] transition hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ffd9c8]"
             aria-label="Expand schedule"
             onClick={() => setIsExpanded(true)}
           >

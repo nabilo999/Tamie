@@ -1,6 +1,7 @@
 import { RefObject } from 'react'
 import { MatterWorldControls } from '../hooks/useMatterWorld'
-import { PhysicsTask, PlannerViewConfig, ScheduleSnap } from '../types/planner'
+import { DispenserType, PhysicsTask, PlannerViewConfig, ScheduleSnap, TaskDraft } from '../types/planner'
+import { ConveyorDispenser } from './ConveyorDispenser'
 import { ConveyorSprite } from './ConveyorSprite'
 import { MachineSprite } from './MachineSprite'
 import { PhysicsCanvas } from './PhysicsCanvas'
@@ -11,6 +12,8 @@ type FactoryAreaProps = {
   trashRef: RefObject<HTMLDivElement | null>
   physics: MatterWorldControls
   machineActive: boolean
+  dispenserType: DispenserType
+  manufacturingDraft: TaskDraft | null
   onScheduleBlock: (block: PhysicsTask, snap: ScheduleSnap) => boolean
   onTrashProximityChange: (isNearTrash: boolean) => void
   plannerConfig?: PlannerViewConfig
@@ -22,6 +25,8 @@ export function FactoryArea({
   trashRef,
   physics,
   machineActive,
+  dispenserType,
+  manufacturingDraft,
   onScheduleBlock,
   onTrashProximityChange,
   plannerConfig,
@@ -36,8 +41,18 @@ export function FactoryArea({
 
       {physics.layout.width > 0 ? (
         <>
-          <MachineSprite rect={physics.layout.machine} isActive={machineActive} />
-          <ConveyorSprite rect={physics.layout.conveyor} />
+          {dispenserType === 'cannon' ? (
+            <>
+              <MachineSprite rect={physics.layout.machine} isActive={machineActive} />
+              <ConveyorSprite rect={physics.layout.conveyor} />
+            </>
+          ) : (
+            <ConveyorDispenser
+              rect={physics.layout.machine}
+              isActive={machineActive}
+              draft={manufacturingDraft}
+            />
+          )}
         </>
       ) : null}
 
