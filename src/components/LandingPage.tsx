@@ -1,5 +1,7 @@
 import type { CSSProperties } from 'react'
 import { useState } from 'react'
+import alienShip from '../assets/alien_ship.png'
+import dontClickAlien from '../assets/dont_click_alien.png'
 import chain from '../assets/landing/chain.png'
 import handPart from '../assets/landing/hand_part.png'
 import tamieLogo from '../assets/landing/Tamie_logo.png'
@@ -8,6 +10,8 @@ import topPartArm from '../assets/landing/top_part_arm.png'
 
 type LandingPageProps = {
   onAction: (action: string) => void
+  alienUnlocked: boolean
+  onAlienUnlock: () => void
 }
 
 type ConveyorBlock = {
@@ -15,6 +19,14 @@ type ConveyorBlock = {
   color: string
   swayDelay: string
 }
+
+type AlienConveyorItem = {
+  id: string
+  isAlien: true
+  swayDelay: string
+}
+
+type ConveyorItem = ConveyorBlock | AlienConveyorItem
 
 type ActionCard = {
   label: string
@@ -75,6 +87,9 @@ export const LANDING_CONVEYOR_BLOCKS: ConveyorBlock[] = [
 
 const CONVEYOR_SLOTS = 4
 
+// Per-block probability. Change to 0.05 for the intended 5% chance.
+export const LANDING_ALIEN_UNLOCK_CHANCE = 1
+
 const shuffle = <T,>(items: T[]) => {
   const shuffled = [...items]
   for (let index = shuffled.length - 1; index > 0; index -= 1) {
@@ -84,13 +99,20 @@ const shuffle = <T,>(items: T[]) => {
   return shuffled
 }
 
-const createConveyorLanes = () =>
-  shuffle(LANDING_CONVEYOR_BLOCKS).reduce<ConveyorBlock[][]>((lanes, block, index) => {
+const createConveyorLanes = (alienUnlocked: boolean) => {
+  const items: ConveyorItem[] = shuffle(LANDING_CONVEYOR_BLOCKS).map((block, index) =>
+    !alienUnlocked && Math.random() < LANDING_ALIEN_UNLOCK_CHANCE
+      ? { id: `alien-unlock-${index}`, isAlien: true, swayDelay: block.swayDelay }
+      : block,
+  )
+
+  return items.reduce<ConveyorItem[][]>((lanes, block, index) => {
     const laneIndex = Math.floor(index / CONVEYOR_SLOTS)
     if (!lanes[laneIndex]) lanes[laneIndex] = []
     lanes[laneIndex].push(block)
     return lanes
   }, [])
+}
 
 const actionCards: ActionCard[] = [
   {
@@ -158,7 +180,7 @@ const actionCards: ActionCard[] = [
   },
 ]
 
-const conveyorStyle = (block: ConveyorBlock): CSSProperties =>
+const conveyorStyle = (block: ConveyorItem): CSSProperties =>
   ({ '--landing-sway-delay': block.swayDelay }) as CSSProperties
 
 const actionStyle = (action: ActionCard): CSSProperties =>
@@ -168,21 +190,24 @@ const actionStyle = (action: ActionCard): CSSProperties =>
     '--landing-card-delay': action.delay,
   }) as CSSProperties
 
-export function LandingPage({ onAction }: LandingPageProps) {
+export function LandingPage({ onAction, alienUnlocked, onAlienUnlock }: LandingPageProps) {
   const [notice, setNotice] = useState('')
-  const [conveyorLanes] = useState(createConveyorLanes)
+  const [alienUnlockNotice, setAlienUnlockNotice] = useState(false)
+  const [conveyorLanes, setConveyorLanes] = useState(() => createConveyorLanes(alienUnlocked))
+
+  const unlockAlien = () => {
+    onAlienUnlock()
+    setConveyorLanes((lanes) => lanes.map((lane) => lane.filter((item) => !('isAlien' in item))))
+    setAlienUnlockNotice(true)
+  }
 
   const handleAction = (action: ActionCard) => {
-    if (['Create a New Schedule', 'Create an Itinerary', 'Add a One-Time Event', 'View Schedules', 'Shells'].includes(action.label)) {
-      onAction(action.label)
-    } else {
-      setNotice(`${action.label} is coming soon.`)
-    }
+    onAction(action.label)
   }
 
   return (
     <main className="landing-page">
-      <section className="landing-conveyor" aria-hidden="true">
+      <section className="landing-conveyor" aria-label="Overhead conveyor">
         <div className="landing-rail-wrap">
           <img className="landing-rail landing-rail--left" src={rail} alt="" />
           <img className="landing-rail landing-rail--right" src={rail} alt="" />
@@ -193,14 +218,20 @@ export function LandingPage({ onAction }: LandingPageProps) {
         >
           {[...conveyorLanes, ...conveyorLanes].map((lane, laneIndex) => (
             <div className="landing-conveyor-lane" key={laneIndex}>
-              {lane.map((block) => (
-                <div className="landing-conveyor-unit" key={`${laneIndex}-${block.label}`}>
+              {lane.map((block, blockIndex) => (
+                <div className="landing-conveyor-unit" key={`${laneIndex}-${'isAlien' in block ? block.id : block.label}-${blockIndex}`}>
                   <img className="landing-conveyor-top" src={topPartArm} alt="" />
                   <div className="landing-conveyor-sway" style={conveyorStyle(block)}>
                     <img className="landing-conveyor-chain" src={chain} alt="" />
-                    <div className="landing-conveyor-block" style={{ backgroundColor: block.color }}>
-                      {block.label}
-                    </div>
+                    {'isAlien' in block ? (
+                      <button className="landing-conveyor-alien" type="button" onClick={unlockAlien} aria-label="Mysterious alien saucer">
+                        <img src={dontClickAlien} alt="Don't click me alien saucer" />
+                      </button>
+                    ) : (
+                      <div className="landing-conveyor-block" style={{ backgroundColor: block.color }}>
+                        {block.label}
+                      </div>
+                    )}
                     <img className="landing-conveyor-hand" src={handPart} alt="" />
                   </div>
                 </div>
@@ -241,6 +272,17 @@ export function LandingPage({ onAction }: LandingPageProps) {
           <button type="button" onClick={() => setNotice('')} aria-label="Dismiss coming soon message">
             &times;
           </button>
+        </div>
+      ) : null}
+      {alienUnlockNotice ? (
+        <div className="landing-alien-unlock" role="dialog" aria-modal="true" aria-labelledby="alien-unlock-title">
+          <section>
+            <button type="button" onClick={() => setAlienUnlockNotice(false)} aria-label="Close unlock message">×</button>
+            <img src={alienShip} alt="Alien saucer" />
+            <h2 id="alien-unlock-title">Alien saucer unlocked!</h2>
+            <p>It is now waiting for you in Shells.</p>
+            <button type="button" onClick={() => setAlienUnlockNotice(false)}>Nice</button>
+          </section>
         </div>
       ) : null}
     </main>

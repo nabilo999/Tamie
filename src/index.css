@@ -198,6 +198,94 @@ input {
   text-shadow: 0 1px 2px rgba(49, 42, 36, 0.18);
 }
 
+.landing-conveyor-alien {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  top: 76px;
+  width: 116px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  transform: translateX(-50%) rotate(-3deg);
+  transition: transform .16s ease;
+}
+
+.landing-conveyor-alien:hover,
+.landing-conveyor-alien:focus-visible {
+  transform: translateX(-50%) rotate(-3deg) scale(1.08);
+  outline: none;
+}
+
+.landing-conveyor-alien img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.landing-alien-unlock {
+  position: fixed;
+  z-index: 130;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(47, 43, 54, .42);
+}
+
+.landing-alien-unlock section {
+  position: relative;
+  width: min(330px, 100%);
+  padding: 28px;
+  border: 2px solid #b6e27e;
+  border-radius: 24px;
+  background: #f8fff0;
+  color: #40513a;
+  text-align: center;
+  box-shadow: 0 22px 60px rgba(51, 74, 40, .26);
+}
+
+.landing-alien-unlock section > button:first-child {
+  position: absolute;
+  top: 9px;
+  right: 13px;
+  border: 0;
+  background: transparent;
+  color: #66845a;
+  font-size: 26px;
+  cursor: pointer;
+}
+
+.landing-alien-unlock img {
+  display: block;
+  width: 150px;
+  margin: -10px auto 2px;
+}
+
+.landing-alien-unlock h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 900;
+}
+
+.landing-alien-unlock p {
+  margin: 7px 0 19px;
+  font-weight: 700;
+}
+
+.landing-alien-unlock section > button:last-child {
+  padding: 9px 25px;
+  border: 0;
+  border-radius: 10px;
+  background: #7fc657;
+  color: white;
+  font-weight: 900;
+  cursor: pointer;
+  box-shadow: 0 4px 0 #5fa543;
+}
+
 .landing-content {
   position: relative;
   z-index: 1;
@@ -1141,6 +1229,164 @@ input {
   white-space: nowrap;
   box-shadow: 0 2px 4px rgba(86, 58, 39, 0.14);
   transform: translateX(-50%);
+}
+
+.alien-dispenser {
+  /* Alien saucer tuning controls — change these values to adjust its feel. */
+  --alien-ship-width: clamp(154px, 50%, 225px);
+  --alien-ship-top: 15px;
+  --alien-arrival-duration: 3.05s;
+  --alien-arrival-start-x: 120vw;
+  --alien-arrival-start-tilt: 8deg;
+  --alien-arrival-overshoot-x: -11px;
+  --alien-arrival-overshoot-tilt: -2deg;
+  --alien-hover-duration: 3.8s;
+  --alien-hover-x: 15px;
+  --alien-hover-y: 7px;
+  --alien-hover-start-tilt: -2.2deg;
+  --alien-hover-end-tilt: 4.5deg;
+  --alien-beam-top: 62%;
+  --alien-beam-width: clamp(134px, 66%, 190px);
+  --alien-beam-height: var(--alien-beam-height-auto, 190px);
+  --alien-beam-opacity: .86;
+  --alien-beam-start-scale: .04;
+  --alien-block-top-offset: 5px;
+  --alien-block-start-scale: .34;
+  --alien-block-landing-offset: 38px;
+  /* Full beam cycle. Lower values make the beam descend and retract faster. */
+  --alien-run-duration: 2.5s;
+  z-index: 2;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.alien-dispenser-arrival,
+.alien-dispenser-craft {
+  position: absolute;
+  inset: 0;
+}
+
+.alien-dispenser-arrival {
+  animation: alien-ship-arrive var(--alien-arrival-duration) cubic-bezier(.18, .82, .25, 1) both;
+}
+
+.alien-dispenser-craft {
+  animation: alien-ship-hover var(--alien-hover-duration) ease-in-out var(--alien-arrival-duration) infinite;
+  transform-origin: 50% 32%;
+}
+
+.alien-dispenser-ship {
+  position: absolute;
+  z-index: 3;
+  top: var(--alien-ship-top);
+  left: 50%;
+  width: var(--alien-ship-width);
+  height: auto;
+  filter: drop-shadow(0 12px 12px rgba(65, 79, 55, .24));
+  transform: translateX(-50%);
+}
+
+.alien-dispenser-beam {
+  position: absolute;
+  z-index: 1;
+  top: var(--alien-beam-top);
+  left: 50%;
+  width: var(--alien-beam-width);
+  height: var(--alien-beam-height);
+  object-fit: fill;
+  opacity: 0;
+  transform: translateX(-50%) scaleY(var(--alien-beam-start-scale));
+  transform-origin: 50% 0;
+  animation: alien-beam-cycle var(--alien-run-duration) cubic-bezier(.35, 0, .25, 1) both;
+}
+
+.alien-dispenser-block {
+  position: absolute;
+  z-index: 2;
+  top: calc(var(--alien-beam-top) + var(--alien-block-top-offset));
+  left: 50%;
+  overflow: hidden;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 40px;
+  padding: 0 12px;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  box-shadow: 0 4px 9px rgba(54, 98, 41, .22);
+  transform: translateX(-50%) scale(var(--alien-block-start-scale));
+  transform-origin: 50% 50%;
+  animation: alien-block-descend var(--alien-run-duration) cubic-bezier(.22, .75, .3, 1) both;
+}
+
+@keyframes alien-ship-arrive {
+  from {
+    opacity: 0;
+      transform: translateX(var(--alien-arrival-start-x)) rotate(var(--alien-arrival-start-tilt));
+  }
+
+  70% {
+    opacity: 1;
+      transform: translateX(var(--alien-arrival-overshoot-x)) rotate(var(--alien-arrival-overshoot-tilt));
+  }
+
+  to {
+    opacity: 1;
+    transform: translateX(0) rotate(0);
+  }
+}
+
+@keyframes alien-ship-hover {
+  0%,
+  100% {
+      transform: translate(0, 0) rotate(var(--alien-hover-start-tilt));
+  }
+
+  50% {
+      transform: translate(var(--alien-hover-x), var(--alien-hover-y)) rotate(var(--alien-hover-end-tilt));
+  }
+}
+
+@keyframes alien-beam-cycle {
+  0%,
+  7% {
+    opacity: 0;
+    transform: translateX(-50%) scaleY(var(--alien-beam-start-scale));
+  }
+
+  15% {
+    opacity: var(--alien-beam-opacity);
+  }
+
+  57%,
+  70% {
+    opacity: var(--alien-beam-opacity);
+    transform: translateX(-50%) scaleY(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: translateX(-50%) scaleY(var(--alien-beam-start-scale));
+  }
+}
+
+@keyframes alien-block-descend {
+  0%,
+  8% {
+    opacity: 0;
+    transform: translateX(-50%) scale(var(--alien-block-start-scale));
+  }
+
+  15% {
+    opacity: 1;
+  }
+
+  60%,
+  100% {
+    opacity: 1;
+    transform: translate(-50%, calc(var(--alien-beam-height) - var(--alien-block-landing-offset))) scale(1);
+  }
 }
 
 .conveyor-stripes {

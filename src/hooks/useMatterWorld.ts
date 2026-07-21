@@ -15,6 +15,16 @@ const WALL_THICKNESS = 80
 const clamp = (value: number, min: number, max: number) =>
   Math.min(Math.max(value, min), max)
 
+const getAlienBeamHeight = (machineHeight: number) => Math.min(210, Math.max(190, machineHeight + 30))
+
+const getCssPixelValue = (element: Element | null, variableName: string, fallback: number) => {
+  if (!element) return fallback
+
+  const value = window.getComputedStyle(element).getPropertyValue(variableName).trim()
+  const parsed = Number.parseFloat(value)
+  return Number.isFinite(parsed) ? parsed : fallback
+}
+
 const emptyRect: FactoryRect = {
   left: 0,
   top: 0,
@@ -267,13 +277,22 @@ export const useMatterWorld = (
     const blockWidth = clamp(preferredWidth ?? PHYSICS_TASK_WIDTH, PHYSICS_TASK_WIDTH, Math.min(270, activeLayout.width - 32))
     const id = createId()
     const spawnX = clamp(
-      activeLayout.machine.left + activeLayout.machine.width * (dispenserType === 'conveyor' ? 0.2 : 0.14),
+      activeLayout.machine.left + activeLayout.machine.width * (dispenserType === 'conveyor' ? 0.2 : dispenserType === 'alien' ? 0.5 : 0.14),
       blockWidth / 2 + 8,
       activeLayout.width - blockWidth / 2 - 8,
     )
     const spawnY =
       dispenserType === 'conveyor'
         ? activeLayout.machine.top + activeLayout.machine.height * 0.84
+        : dispenserType === 'alien'
+          ? Math.min(
+              activeLayout.machine.top + activeLayout.machine.height * 0.42 + getCssPixelValue(
+                factoryRef.current?.querySelector('.alien-dispenser') ?? null,
+                '--alien-beam-height',
+                getAlienBeamHeight(activeLayout.machine.height),
+              ) - PHYSICS_TASK_HEIGHT / 2,
+              activeLayout.height - PHYSICS_TASK_HEIGHT / 2 - 8,
+            )
         : activeLayout.machine.top + activeLayout.machine.height + PHYSICS_TASK_HEIGHT / 2 + 12
     const body = Matter.Bodies.rectangle(spawnX, spawnY, blockWidth, PHYSICS_TASK_HEIGHT, {
       friction: 0.72,

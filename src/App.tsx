@@ -8,6 +8,7 @@ import trashCanImage from './assets/trashcan.png'
 import trashCanLidImage from './assets/trashcan_lid.png'
 import { BlockBuilder } from './components/BlockBuilder'
 import { FactoryArea } from './components/FactoryArea'
+import { ALIEN_DISPENSER_RUN_DURATION_MS } from './components/AlienDispenser'
 import { CONVEYOR_RELEASE_PROGRESS } from './components/ConveyorDispenser'
 import { LandingPage } from './components/LandingPage'
 import { WeeklySchedule } from './components/WeeklySchedule'
@@ -48,6 +49,21 @@ const formatDateLabel = (date: Date) =>
   date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
 
 type PlannerIconName = 'home' | 'save' | 'settings' | 'pdf' | 'calendar'
+
+type Template = SavedSchedule
+
+type LocalProfile = {
+  displayName: string
+  email: string
+  bio: string
+}
+
+const communityDesigns = [
+  { title: 'The calm morning', creator: 'Maya Chen', description: 'A gentle routine for starting slow and staying focused.', colors: ['#f6ba72', '#d98f7f', '#f9e2c0'] },
+  { title: 'Deep work rhythm', creator: 'Noah Okafor', description: 'Two concentrated work blocks with breathing room built in.', colors: ['#6e9ed1', '#7e73c3', '#c3def0'] },
+  { title: 'Balanced week', creator: 'Lena Park', description: 'Movement, meals, friends, and a little room to reset.', colors: ['#78bd8b', '#e99b7b', '#f5d369'] },
+  { title: 'Exam season map', creator: 'Samira Ali', description: 'A realistic study plan that protects rest and momentum.', colors: ['#a47bc7', '#668fc8', '#e2b7d3'] },
+]
 
 const PlannerIcon = ({ name }: { name: PlannerIconName }) => {
   const common = { width: 19, height: 19, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
@@ -364,12 +380,20 @@ function App() {
   const [activeScreen, setActiveScreen] = useState<'landing' | 'planner' | 'library'>('landing')
   const [plannerConfig, setPlannerConfig] = useState<PlannerViewConfig>(weeklyConfig)
   const [savedSchedules, setSavedSchedules] = useState<SavedSchedule[]>([])
-  const [landingModal, setLandingModal] = useState<'schedule' | 'itinerary' | 'event' | 'shells' | null>(null)
+  const [templates, setTemplates] = useState<Template[]>([])
+  const [templateDraftName, setTemplateDraftName] = useState<string | null>(null)
+  const [landingModal, setLandingModal] = useState<'schedule' | 'itinerary' | 'event' | 'shells' | 'template' | 'community' | 'settings' | 'profile' | null>(null)
   const [dispenserType, setDispenserType] = useState<DispenserType>('cannon')
+  const [alienUnlocked, setAlienUnlocked] = useState(() => window.localStorage.getItem('tamie-alien-shell-unlocked') === 'true')
   const [manufacturingDraft, setManufacturingDraft] = useState<TaskDraft | null>(null)
   const [itineraryError, setItineraryError] = useState('')
   const [oneTimeStatus, setOneTimeStatus] = useState('')
   const [isSavingOneTime, setIsSavingOneTime] = useState(false)
+  const [profile, setProfile] = useState<LocalProfile>(() => {
+    const saved = window.localStorage.getItem('tamie-profile')
+    return saved ? JSON.parse(saved) : { displayName: 'Tamie planner', email: 'you@example.com', bio: 'Making space for what matters.' }
+  })
+  const [communityStatus, setCommunityStatus] = useState('')
   const physics = useMatterWorld(factoryRef, activeScreen === 'planner', dispenserType)
   const [settings, setSettings] = useState<PlannerSettings>({
     showTimeOnBlock: false,
@@ -401,6 +425,11 @@ function App() {
         '--conveyor-run-duration',
         2200,
       )
+      const alienDurationMs = getCssDurationMs(
+        factoryRef.current?.querySelector('.alien-dispenser') ?? null,
+        '--alien-run-duration',
+        ALIEN_DISPENSER_RUN_DURATION_MS,
+      )
 
       const scheduleRect = scheduleGridRef.current?.getBoundingClientRect()
       const preferredWidth =
@@ -408,15 +437,21 @@ function App() {
           ? Math.max(128, Math.min(270, scheduleRect.width / plannerConfig.dayLabels.length - 12))
           : undefined
 
+      const dispenserRunDurationMs = dispenserType === 'conveyor'
+        ? conveyorDurationMs
+        : dispenserType === 'alien'
+          ? alienDurationMs
+          : 760
+
       const spawnTimer = window.setTimeout(() => {
         physics.spawnBlock(draft, preferredWidth)
-      }, dispenserType === 'conveyor' ? Math.round(conveyorDurationMs * CONVEYOR_RELEASE_PROGRESS) : 500)
+      }, dispenserType === 'conveyor' ? Math.round(conveyorDurationMs * CONVEYOR_RELEASE_PROGRESS) : dispenserType === 'alien' ? dispenserRunDurationMs : 500)
 
       const settleTimer = window.setTimeout(() => {
         setMachineActive(false)
         setIsManufacturing(false)
         setManufacturingDraft(null)
-      }, dispenserType === 'conveyor' ? conveyorDurationMs : 760)
+      }, dispenserRunDurationMs)
 
       manufactureTimersRef.current.push(spawnTimer, settleTimer)
     },
@@ -596,6 +631,7 @@ function App() {
   const openFreshPlanner = useCallback((config: PlannerViewConfig = weeklyConfig) => {
     setPlannerConfig(config)
     setScheduledEvents([])
+    setTemplateDraftName(null)
     setLandingModal(null)
     setActiveScreen('planner')
   }, [])
@@ -608,6 +644,14 @@ function App() {
     setLandingModal(
       action === 'Shells'
         ? 'shells'
+        : action === 'Create a Template'
+          ? 'template'
+          : action === 'Community Designs'
+            ? 'community'
+            : action === 'Settings'
+              ? 'settings'
+              : action === 'My Profile'
+                ? 'profile'
         : action === 'Create a New Schedule'
           ? 'schedule'
           : action === 'Create an Itinerary'
@@ -637,19 +681,48 @@ function App() {
   }, [openFreshPlanner])
 
   const handleSaveSnapshot = useCallback(() => {
-    const defaultName = plannerConfig.mode === 'itinerary' ? 'My trip itinerary' : 'My weekly schedule'
-    const name = window.prompt('Name this schedule', defaultName)?.trim()
+    const isTemplate = templateDraftName !== null
+    const defaultName = templateDraftName ?? (plannerConfig.mode === 'itinerary' ? 'My trip itinerary' : 'My weekly schedule')
+    const name = window.prompt(`Name this ${isTemplate ? 'template' : 'schedule'}`, defaultName)?.trim()
     if (!name) return
-    setSavedSchedules((current) => [{
+    const snapshot = {
       id: crypto.randomUUID(), name, savedAt: new Date().toISOString(), config: plannerConfig,
       events: structuredClone(scheduledEvents),
-    }, ...current])
-  }, [plannerConfig, scheduledEvents])
+    }
+    if (isTemplate) {
+      setTemplates((current) => [snapshot, ...current])
+      setTemplateDraftName(null)
+    } else {
+      setSavedSchedules((current) => [snapshot, ...current])
+    }
+  }, [plannerConfig, scheduledEvents, templateDraftName])
 
   const handleOpenSaved = useCallback((saved: SavedSchedule) => {
     setPlannerConfig(saved.config)
     setScheduledEvents(structuredClone(saved.events))
+    setTemplateDraftName(null)
     setActiveScreen('planner')
+  }, [])
+
+  const handleStartBlankTemplate = useCallback(() => {
+    const name = window.prompt('Name your template', 'My new template')?.trim()
+    if (!name) return
+    setPlannerConfig(weeklyConfig)
+    setScheduledEvents([])
+    setTemplateDraftName(name)
+    setLandingModal(null)
+    setActiveScreen('planner')
+  }, [])
+
+  const handleCreateTemplateFromSchedule = useCallback((saved: SavedSchedule) => {
+    const name = window.prompt('Name this template', `${saved.name} template`)?.trim()
+    if (!name) return
+    setTemplates((current) => [{
+      ...structuredClone(saved),
+      id: crypto.randomUUID(),
+      name,
+      savedAt: new Date().toISOString(),
+    }, ...current])
   }, [])
 
   const handleOneTimeEvent = useCallback(async (event: FormEvent<HTMLFormElement>) => {
@@ -689,15 +762,27 @@ function App() {
   if (activeScreen === 'landing') {
     return (
       <>
-        <LandingPage onAction={handleLandingAction} />
+        <LandingPage
+          onAction={handleLandingAction}
+          alienUnlocked={alienUnlocked}
+          onAlienUnlock={() => {
+            window.localStorage.setItem('tamie-alien-shell-unlocked', 'true')
+            setAlienUnlocked(true)
+          }}
+        />
         {landingModal ? (
           <div className="fixed inset-0 z-[120] grid place-items-center bg-[#3f3028]/35 p-4" role="dialog" aria-modal="true" onClick={() => setLandingModal(null)}>
             <section className="w-full max-w-lg rounded-[22px] border border-[#f0d4bd] bg-[#fff8ee] p-6 shadow-[0_24px_64px_rgba(76,49,33,0.25)]" onClick={(event) => event.stopPropagation()}>
               <div className="mb-5 flex items-start justify-between gap-4"><div><h2 className="text-2xl font-extrabold text-[#3f3c3b]">{landingModal === 'shells' ? 'Choose your dispenser' : landingModal === 'schedule' ? 'Create a schedule' : landingModal === 'itinerary' ? 'Plan a trip' : 'Add a one-time event'}</h2><p className="mt-1 text-sm font-semibold text-[#74655b]">{landingModal === 'shells' ? 'Pick the machine that sends your schedule blocks into the workspace.' : landingModal === 'schedule' ? 'Choose a starting point for your next plan.' : landingModal === 'itinerary' ? 'Set the days and rhythm for your trip.' : 'Send one dated event straight to your calendar.'}</p></div><button className="rounded-lg px-2 text-xl text-[#766358] hover:bg-[#f7dfcf]" onClick={() => setLandingModal(null)} aria-label="Close">×</button></div>
-              {landingModal === 'shells' ? <div className="grid gap-3 sm:grid-cols-2">
+              {landingModal === 'shells' ? <div className="grid gap-3 sm:grid-cols-3">
                 <button type="button" className={`rounded-2xl border-2 p-4 text-left transition hover:-translate-y-0.5 ${dispenserType === 'cannon' ? 'border-[#ff9b78] bg-[#fff0e4] shadow-[0_5px_0_#e87860]' : 'border-[#edd8c7] bg-white/70'}`} onClick={() => { setDispenserType('cannon'); setLandingModal(null) }}><span className="mb-3 grid h-20 place-items-center rounded-xl bg-[#ffad91] text-4xl">◖</span><strong className="block text-[#4a3e38]">Cannon</strong><span className="mt-1 block text-xs font-semibold text-[#7c695e]">The original quick-launch dispenser.</span></button>
                 <button type="button" className={`rounded-2xl border-2 p-4 text-left transition hover:-translate-y-0.5 ${dispenserType === 'conveyor' ? 'border-[#ff9b78] bg-[#fff0e4] shadow-[0_5px_0_#e87860]' : 'border-[#edd8c7] bg-white/70'}`} onClick={() => { setDispenserType('conveyor'); setLandingModal(null) }}><span className="mb-3 grid h-20 place-items-center rounded-xl bg-[#f0e1cf] text-4xl">⌒</span><strong className="block text-[#4a3e38]">Overhead conveyor</strong><span className="mt-1 block text-xs font-semibold text-[#7c695e]">Carries each block around the loop before release.</span></button>
+                {alienUnlocked ? <button type="button" className={`rounded-2xl border-2 p-4 text-left transition hover:-translate-y-0.5 ${dispenserType === 'alien' ? 'border-[#9cdb6c] bg-[#efffe3] shadow-[0_5px_0_#76ae51]' : 'border-[#edd8c7] bg-white/70'}`} onClick={() => { setDispenserType('alien'); setLandingModal(null) }}><span className="mb-3 grid h-20 place-items-center rounded-xl bg-[#e4f8cf] text-3xl">UFO</span><strong className="block text-[#4a3e38]">Alien saucer</strong><span className="mt-1 block text-xs font-semibold text-[#7c695e]">Beams each new block into the workspace.</span></button> : null}
               </div> : null}
+              {landingModal === 'template' ? <div className="grid gap-3 sm:grid-cols-2"><button type="button" className="rounded-2xl border-2 border-[#9271d9] bg-[#f3edff] p-5 text-left shadow-[0_5px_0_#7658bb] transition hover:-translate-y-0.5" onClick={handleStartBlankTemplate}><strong className="block text-lg text-[#4a3e38]">Start from nothing</strong><span className="mt-2 block text-sm font-semibold text-[#6f5b86]">Open a blank weekly canvas, then save it as a reusable template.</span></button><button type="button" className="rounded-2xl border-2 border-[#decdf4] bg-white/70 p-5 text-left transition hover:-translate-y-0.5" onClick={() => { setLandingModal(null); setActiveScreen('library') }}><strong className="block text-lg text-[#4a3e38]">Use a saved schedule</strong><span className="mt-2 block text-sm font-semibold text-[#6f5b86]">Choose a schedule in your library and turn it into a template.</span></button></div> : null}
+              {landingModal === 'community' ? <div><div className="grid max-h-[390px] gap-3 overflow-y-auto pr-1 sm:grid-cols-2">{communityDesigns.map((design) => <article key={design.title} className="overflow-hidden rounded-2xl border border-[#edd8c7] bg-white"><div className="flex h-24 gap-2 p-3" style={{ background: `linear-gradient(135deg, ${design.colors[0]}, ${design.colors[1]})` }}>{design.colors.map((color, index) => <span key={color} className="mt-auto block flex-1 rounded-md" style={{ height: `${38 + index * 13}px`, background: color }} />)}</div><div className="p-3"><h3 className="font-extrabold text-[#4a3e38]">{design.title}</h3><p className="text-xs font-bold text-[#9a7868]">by {design.creator}</p><p className="mt-2 text-xs font-semibold text-[#74655b]">{design.description}</p><button type="button" className="mt-3 rounded-lg bg-[#f5ddf0] px-3 py-2 text-xs font-extrabold text-[#8b4775]" onClick={() => setCommunityStatus(`Saved “${design.title}” for preview. Community downloads arrive with accounts.`)}>Save for later</button></div></article>)}</div>{communityStatus ? <p className="mt-3 rounded-lg bg-[#fff0e4] p-3 text-sm font-bold text-[#7a5d4e]">{communityStatus}</p> : null}</div> : null}
+              {landingModal === 'settings' ? <div className="grid gap-2"><label className="flex items-center justify-between rounded-xl bg-white/70 p-3 text-sm font-bold text-[#5b514b]">Show time on scheduled blocks<input type="checkbox" className="h-4 w-4 accent-[#ff8767]" checked={settings.showTimeOnBlock} onChange={(event) => updateSettings({ showTimeOnBlock: event.target.checked })} /></label><label className="flex items-center justify-between rounded-xl bg-white/70 p-3 text-sm font-bold text-[#5b514b]">Allow overlapping blocks<input type="checkbox" className="h-4 w-4 accent-[#ff8767]" checked={settings.allowOverlap} onChange={(event) => updateSettings({ allowOverlap: event.target.checked })} /></label><label className="rounded-xl bg-white/70 p-3 text-sm font-bold text-[#5b514b]">Default shell<select className="mt-2 w-full rounded-lg border border-[#edd8c7] bg-white p-2" value={dispenserType} onChange={(event) => setDispenserType(event.target.value as DispenserType)}><option value="cannon">Cannon</option><option value="conveyor">Overhead conveyor</option>{alienUnlocked ? <option value="alien">Alien saucer</option> : null}</select></label></div> : null}
+              {landingModal === 'profile' ? <form className="grid gap-3" onSubmit={(event) => { event.preventDefault(); window.localStorage.setItem('tamie-profile', JSON.stringify(profile)); setLandingModal(null) }}><label className="text-sm font-bold text-[#5b514b]">Display name<input className="mt-1 w-full rounded-lg border border-[#edd8c7] bg-white px-3 py-2" value={profile.displayName} onChange={(event) => setProfile((current) => ({ ...current, displayName: event.target.value }))} /></label><label className="text-sm font-bold text-[#5b514b]">Email<input type="email" className="mt-1 w-full rounded-lg border border-[#edd8c7] bg-white px-3 py-2" value={profile.email} onChange={(event) => setProfile((current) => ({ ...current, email: event.target.value }))} /></label><label className="text-sm font-bold text-[#5b514b]">A little about you<textarea className="mt-1 min-h-20 w-full rounded-lg border border-[#edd8c7] bg-white px-3 py-2" value={profile.bio} onChange={(event) => setProfile((current) => ({ ...current, bio: event.target.value }))} /></label><button className="rounded-xl bg-[#4fc36d] px-4 py-3 font-extrabold text-white shadow-[0_5px_0_#339d50]">Save local profile</button></form> : null}
               {landingModal === 'schedule' ? <div className="grid gap-3 sm:grid-cols-3">
                 <button className="rounded-2xl border-2 border-[#ff9b78] bg-[#fff0e4] p-4 text-left shadow-[0_5px_0_#e87860] transition hover:-translate-y-0.5" onClick={() => openFreshPlanner()}><strong className="block text-[#4a3e38]">Start empty</strong><span className="mt-1 block text-xs font-semibold text-[#7c695e]">Build a fresh weekly rhythm.</span></button>
                 {['Start from template', 'Import a schedule'].map((label) => <button key={label} disabled className="rounded-2xl border border-[#edd8c7] bg-white/60 p-4 text-left opacity-60"><strong className="block text-[#4a3e38]">{label}</strong><span className="mt-1 block text-xs font-semibold text-[#7c695e]">Coming soon</span></button>)}
@@ -713,6 +798,24 @@ function App() {
         ) : null}
       </>
     )
+  }
+
+  if (activeScreen === 'library' && true) {
+    const LibraryCard = ({ item, template = false }: { item: SavedSchedule; template?: boolean }) => (
+      <article className="rounded-[20px] border border-[#f0d8c5] bg-[#fffaf0] p-5 shadow-[0_8px_22px_rgba(101,65,43,0.11)]">
+        <p className="text-xs font-extrabold uppercase tracking-wide text-[#a66b55]">{template ? 'Reusable template' : item.config.mode === 'itinerary' ? 'Itinerary' : 'Weekly plan'}</p>
+        <h3 className="mt-1 text-xl font-extrabold">{item.name}</h3>
+        <p className="mt-1 text-sm font-semibold text-[#75645a]">{item.events.length} blocks · Saved {new Date(item.savedAt).toLocaleDateString()}</p>
+        <div className="mt-5 flex flex-wrap gap-2">
+          <button className="rounded-lg bg-[#ff8a70] px-3 py-2 text-sm font-extrabold text-white" onClick={() => handleOpenSaved(item)}>Open</button>
+          {!template ? <button className="rounded-lg bg-[#f0e4ff] px-3 py-2 text-sm font-extrabold text-[#7658bb]" onClick={() => handleCreateTemplateFromSchedule(item)}>Make template</button> : null}
+          <button className="rounded-lg bg-[#f8dfd0] px-3 py-2 text-sm font-extrabold" onClick={() => { const name = window.prompt('Rename', item.name)?.trim(); if (name) (template ? setTemplates : setSavedSchedules)((items) => items.map((entry) => entry.id === item.id ? { ...entry, name } : entry)) }}>Rename</button>
+          <button className="rounded-lg px-2 py-2 text-sm font-bold text-[#a34c43]" onClick={() => (template ? setTemplates : setSavedSchedules)((items) => items.filter((entry) => entry.id !== item.id))}>Delete</button>
+        </div>
+      </article>
+    )
+
+    return <main className="min-h-screen bg-[#fff0e4] p-5 text-[#3f3c3b]"><header className="mx-auto flex max-w-5xl items-center justify-between"><div><p className="text-sm font-bold text-[#a66b55]">Tamie library</p><h1 className="text-3xl font-extrabold">Your schedules & templates</h1></div><button className="rounded-xl bg-white px-4 py-2 font-bold shadow-sm" onClick={() => setActiveScreen('landing')}>Home</button></header><section className="mx-auto mt-8 max-w-5xl"><details open><summary className="cursor-pointer list-none border-b-2 border-[#ebc9b3] pb-3 text-xl font-extrabold">Schedules <span className="ml-2 text-sm text-[#a66b55]">{savedSchedules.length}</span></summary><div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{savedSchedules.length ? savedSchedules.map((saved) => <LibraryCard key={saved.id} item={saved} />) : <div className="rounded-[20px] border border-dashed border-[#e6c8b3] bg-[#fffaf0]/70 p-8 text-center font-semibold text-[#766358] sm:col-span-2 lg:col-span-3">Your saved schedules will appear here.</div>}</div></details><details open className="mt-8"><summary className="cursor-pointer list-none border-b-2 border-[#d9c5ef] pb-3 text-xl font-extrabold text-[#644b83]">Templates <span className="ml-2 text-sm text-[#8d6bb3]">{templates.length}</span></summary><div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{templates.length ? templates.map((template) => <LibraryCard key={template.id} item={template} template />) : <div className="rounded-[20px] border border-dashed border-[#d9c5ef] bg-[#fbf8ff] p-8 text-center font-semibold text-[#766358] sm:col-span-2 lg:col-span-3">Create a template from the landing page or turn an existing schedule into one.</div>}</div></details></section></main>
   }
 
   if (activeScreen === 'library') return <main className="min-h-screen bg-[#fff0e4] p-5 text-[#3f3c3b]"><header className="mx-auto flex max-w-5xl items-center justify-between"><div><p className="text-sm font-bold text-[#a66b55]">Tamie library</p><h1 className="text-3xl font-extrabold">My Schedules</h1></div><button className="rounded-xl bg-white px-4 py-2 font-bold shadow-sm" onClick={() => setActiveScreen('landing')}>Home</button></header><section className="mx-auto mt-8 grid max-w-5xl gap-4 sm:grid-cols-2 lg:grid-cols-3">{savedSchedules.length ? savedSchedules.map((saved) => <article key={saved.id} className="rounded-[20px] border border-[#f0d8c5] bg-[#fffaf0] p-5 shadow-[0_8px_22px_rgba(101,65,43,0.11)]"><p className="text-xs font-extrabold uppercase tracking-wide text-[#a66b55]">{saved.config.mode === 'itinerary' ? 'Itinerary' : 'Weekly plan'}</p><h2 className="mt-1 text-xl font-extrabold">{saved.name}</h2><p className="mt-1 text-sm font-semibold text-[#75645a]">Saved {new Date(saved.savedAt).toLocaleDateString()}</p><div className="mt-5 flex gap-2"><button className="rounded-lg bg-[#ff8a70] px-3 py-2 text-sm font-extrabold text-white" onClick={() => handleOpenSaved(saved)}>Open</button><button className="rounded-lg bg-[#f8dfd0] px-3 py-2 text-sm font-extrabold" onClick={() => { const name = window.prompt('Rename schedule', saved.name)?.trim(); if (name) setSavedSchedules((items) => items.map((item) => item.id === saved.id ? { ...item, name } : item)) }}>Rename</button><button className="rounded-lg px-2 text-sm font-bold text-[#a34c43]" onClick={() => setSavedSchedules((items) => items.filter((item) => item.id !== saved.id))}>Delete</button></div></article>) : <div className="rounded-[20px] border border-dashed border-[#e6c8b3] bg-[#fffaf0]/70 p-8 text-center font-semibold text-[#766358] sm:col-span-2 lg:col-span-3">Your saved schedules will appear here. Build a plan, then use “Save to My Schedules.”</div>}</section></main>
