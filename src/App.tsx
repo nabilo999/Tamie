@@ -6,13 +6,18 @@ import pdfIcon from './assets/pdf.png'
 import settingsIcon from './assets/settings.png'
 import trashCanImage from './assets/trashcan.png'
 import trashCanLidImage from './assets/trashcan_lid.png'
+import alienShipImage from './assets/alien_ship.png'
+import conveyorShellImage from './assets/conveyor_arm_shell.png'
 import { BlockBuilder } from './components/BlockBuilder'
 import { FactoryArea } from './components/FactoryArea'
 import { ALIEN_DISPENSER_RUN_DURATION_MS } from './components/AlienDispenser'
 import { CONVEYOR_RELEASE_PROGRESS } from './components/ConveyorDispenser'
 import { LandingPage } from './components/LandingPage'
+import { ScheduleLibraryPage } from './components/ScheduleLibraryPage'
 import { WeeklySchedule } from './components/WeeklySchedule'
+import { AuthWelcome, SignInDialog, useAuth } from './auth/AuthProvider'
 import { useMatterWorld } from './hooks/useMatterWorld'
+import { PlannerDocumentRow, ProfileRow, supabase } from './lib/supabase'
 import {
   DAYS,
   formatHour,
@@ -36,6 +41,7 @@ import {
   CalendarProvider,
   consumeOAuthCallback,
 } from './utils/calendarIntegrations'
+import { getBlockTextColor } from './utils/blockColor'
 
 const weeklyConfig: PlannerViewConfig = {
   mode: 'weekly',
@@ -56,14 +62,23 @@ type LocalProfile = {
   displayName: string
   email: string
   bio: string
+  avatarUrl: string
 }
 
+const createWeeklyConfig = (startHour: number, endHour: number): PlannerViewConfig => ({
+  ...weeklyConfig,
+  startHour,
+  endHour,
+})
+
 const communityDesigns = [
-  { title: 'The calm morning', creator: 'Maya Chen', description: 'A gentle routine for starting slow and staying focused.', colors: ['#f6ba72', '#d98f7f', '#f9e2c0'] },
-  { title: 'Deep work rhythm', creator: 'Noah Okafor', description: 'Two concentrated work blocks with breathing room built in.', colors: ['#6e9ed1', '#7e73c3', '#c3def0'] },
-  { title: 'Balanced week', creator: 'Lena Park', description: 'Movement, meals, friends, and a little room to reset.', colors: ['#78bd8b', '#e99b7b', '#f5d369'] },
-  { title: 'Exam season map', creator: 'Samira Ali', description: 'A realistic study plan that protects rest and momentum.', colors: ['#a47bc7', '#668fc8', '#e2b7d3'] },
+  { title: 'The calm morning', creator: 'Maya Chen', description: 'A gentle routine for starting slow and staying focused.', colors: ['#f6ba72', '#d98f7f', '#f9e2c0'], likes: 268, events: [{ activityName: 'Morning routine', color: '#f6ba72', durationMinutes: 60, durationLabel: '1h', dayIndex: 0, hourIndex: 0, startMinute: 480 }, { activityName: 'Breakfast', color: '#d98f7f', durationMinutes: 30, durationLabel: '30m', dayIndex: 0, hourIndex: 1, startMinute: 570 }] },
+  { title: 'Deep work rhythm', creator: 'Noah Okafor', description: 'Two concentrated work blocks with breathing room built in.', colors: ['#6e9ed1', '#7e73c3', '#c3def0'], likes: 421, events: [{ activityName: 'Deep work', color: '#6e9ed1', durationMinutes: 120, durationLabel: '2h', dayIndex: 1, hourIndex: 1, startMinute: 540 }, { activityName: 'Walk', color: '#7e73c3', durationMinutes: 30, durationLabel: '30m', dayIndex: 1, hourIndex: 4, startMinute: 690 }] },
+  { title: 'Balanced week', creator: 'Lena Park', description: 'Movement, meals, friends, and a little room to reset.', colors: ['#78bd8b', '#e99b7b', '#f5d369'], likes: 347, events: [{ activityName: 'Gym', color: '#78bd8b', durationMinutes: 60, durationLabel: '1h', dayIndex: 2, hourIndex: 1, startMinute: 540 }, { activityName: 'Friends', color: '#e99b7b', durationMinutes: 90, durationLabel: '1h 30m', dayIndex: 5, hourIndex: 10, startMinute: 1080 }] },
+  { title: 'Exam season map', creator: 'Samira Ali', description: 'A realistic study plan that protects rest and momentum.', colors: ['#a47bc7', '#668fc8', '#e2b7d3'], likes: 189, events: [{ activityName: 'Study', color: '#a47bc7', durationMinutes: 90, durationLabel: '1h 30m', dayIndex: 0, hourIndex: 2, startMinute: 600 }, { activityName: 'Homework', color: '#668fc8', durationMinutes: 60, durationLabel: '1h', dayIndex: 3, hourIndex: 3, startMinute: 660 }] },
 ]
+
+type CommunityDesign = typeof communityDesigns[number]
 
 const PlannerIcon = ({ name }: { name: PlannerIconName }) => {
   const common = { width: 19, height: 19, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
@@ -131,7 +146,11 @@ const formatExportClock = (minuteOfDay: number) => {
   return `${hour12}:${String(minute).padStart(2, '0')} ${suffix}`
 }
 
-const getExportOverlapLayouts = (events: ScheduledEvent[], allowOverlap: boolean) => {
+const getExportOverlapLayouts = (
+  events: ScheduledEvent[],
+  allowOverlap: boolean,
+  dayCount: number,
+) => {
   const layouts = new Map<string, ExportEventLayout>()
 
   if (!allowOverlap) {
@@ -139,7 +158,7 @@ const getExportOverlapLayouts = (events: ScheduledEvent[], allowOverlap: boolean
     return layouts
   }
 
-  DAYS.forEach((_, dayIndex) => {
+  Array.from({ length: dayCount }, (_, dayIndex) => dayIndex).forEach((dayIndex) => {
     const dayEvents = events
       .filter((event) => event.dayIndex === dayIndex)
       .sort((a, b) => a.startMinute - b.startMinute || getEventEndMinute(a) - getEventEndMinute(b))
@@ -193,21 +212,28 @@ const getExportOverlapLayouts = (events: ScheduledEvent[], allowOverlap: boolean
   return layouts
 }
 
-const buildScheduleExportElement = (events: ScheduledEvent[], settings: PlannerSettings) => {
-  const width = 1400
-  const height = 860
-  const leftRail = 76
-  const topRail = 58
-  const rightPad = 36
-  const bottomPad = 44
+const buildScheduleExportElement = (
+  events: ScheduledEvent[],
+  settings: PlannerSettings,
+  config: PlannerViewConfig,
+) => {
+  const width = 1440
+  const height = 900
+  const leftRail = 64
+  const topRail = 66
+  const rightPad = 40
+  const bottomPad = 46
   const gridLeft = leftRail
   const gridTop = topRail
   const gridWidth = width - leftRail - rightPad
   const gridHeight = height - topRail - bottomPad
-  const dayWidth = gridWidth / DAYS.length
-  const hourHeight = gridHeight / HOUR_COUNT
-  const eventInset = 10
-  const layouts = getExportOverlapLayouts(events, settings.allowOverlap)
+  const dayLabels = config.dayLabels
+  const hourCount = config.endHour - config.startHour
+  const totalMinutes = hourCount * 60
+  const dayWidth = gridWidth / dayLabels.length
+  const hourHeight = gridHeight / hourCount
+  const eventInset = 8
+  const layouts = getExportOverlapLayouts(events, settings.allowOverlap, dayLabels.length)
   const shell = document.createElement('section')
 
   shell.style.position = 'fixed'
@@ -217,39 +243,41 @@ const buildScheduleExportElement = (events: ScheduledEvent[], settings: PlannerS
   shell.style.height = `${height}px`
   shell.style.boxSizing = 'border-box'
   shell.style.overflow = 'hidden'
-  shell.style.border = '1px solid #f1ddcb'
-  shell.style.borderRadius = '10px'
-  shell.style.background = '#fffaf0'
-  shell.style.color = '#575150'
+  shell.style.border = '1px solid #ece4da'
+  shell.style.borderRadius = '12px'
+  shell.style.background = '#fffdf9'
+  shell.style.color = '#475569'
   shell.style.fontFamily = 'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif'
 
-  DAYS.forEach((day, index) => {
+  dayLabels.forEach((day, index) => {
     const label = document.createElement('div')
 
-    label.textContent = day.slice(0, 3).toUpperCase()
+    label.textContent = day
     label.style.position = 'absolute'
     label.style.left = `${gridLeft + index * dayWidth}px`
-    label.style.top = '22px'
+    label.style.top = '20px'
     label.style.width = `${dayWidth}px`
     label.style.textAlign = 'center'
-    label.style.fontSize = '15px'
-    label.style.fontWeight = '800'
+    label.style.fontSize = '14px'
+    label.style.fontWeight = '600'
+    label.style.letterSpacing = '0.04em'
     shell.appendChild(label)
   })
 
-  Array.from({ length: HOUR_COUNT + 1 }, (_, index) => START_HOUR + index).forEach((hour, index) => {
+  Array.from({ length: hourCount + 1 }, (_, index) => config.startHour + index).forEach((hour, index) => {
     const y = gridTop + index * hourHeight
     const label = document.createElement('div')
     const line = document.createElement('div')
 
     label.textContent = formatHour(hour)
     label.style.position = 'absolute'
-    label.style.right = `${width - gridLeft + 16}px`
-    label.style.top = `${y - 9}px`
-    label.style.width = '56px'
+    label.style.left = '0'
+    label.style.top = `${y - 8}px`
+    label.style.width = `${leftRail - 14}px`
     label.style.textAlign = 'right'
-    label.style.fontSize = '15px'
-    label.style.fontWeight = '800'
+    label.style.fontSize = '12px'
+    label.style.fontWeight = '500'
+    label.style.color = '#64748b'
     label.style.whiteSpace = 'nowrap'
     shell.appendChild(label)
 
@@ -258,11 +286,11 @@ const buildScheduleExportElement = (events: ScheduledEvent[], settings: PlannerS
     line.style.top = `${y}px`
     line.style.width = `${gridWidth}px`
     line.style.height = '1px'
-    line.style.background = '#efdccc'
+    line.style.background = '#e2e8f0'
     shell.appendChild(line)
   })
 
-  DAYS.forEach((_, index) => {
+  dayLabels.forEach((_, index) => {
     const line = document.createElement('div')
 
     line.style.position = 'absolute'
@@ -270,22 +298,22 @@ const buildScheduleExportElement = (events: ScheduledEvent[], settings: PlannerS
     line.style.top = `${gridTop}px`
     line.style.width = '1px'
     line.style.height = `${gridHeight}px`
-    line.style.background = '#efdccc'
+    line.style.background = '#e2e8f0'
     shell.appendChild(line)
   })
 
-  DAYS.forEach((_, dayIndex) => {
-    Array.from({ length: SCHEDULE_SNAP_SLOT_COUNT - 1 }, (_, index) => index + 1)
+  dayLabels.slice(0, 1).forEach((_, dayIndex) => {
+    Array.from({ length: totalMinutes / 15 - 1 }, (_, index) => index + 1)
       .filter((slot) => slot % 4 !== 0)
       .forEach((slot) => {
         const tick = document.createElement('div')
 
         tick.style.position = 'absolute'
         tick.style.left = `${gridLeft + dayIndex * dayWidth + 1}px`
-        tick.style.top = `${gridTop + (slot / SCHEDULE_SNAP_SLOT_COUNT) * gridHeight}px`
-        tick.style.width = slot % 2 === 0 ? '16px' : '10px'
+        tick.style.top = `${gridTop + (slot / (totalMinutes / 15)) * gridHeight}px`
+        tick.style.width = slot % 2 === 0 ? '14px' : '9px'
         tick.style.height = '1px'
-        tick.style.background = '#e3cbb7'
+        tick.style.background = '#cbd5e1'
         tick.style.borderRadius = '999px'
         shell.appendChild(tick)
       })
@@ -298,16 +326,29 @@ const buildScheduleExportElement = (events: ScheduledEvent[], settings: PlannerS
   rightLine.style.top = `${gridTop}px`
   rightLine.style.width = '1px'
   rightLine.style.height = `${gridHeight}px`
-  rightLine.style.background = '#efdccc'
+  rightLine.style.background = '#e2e8f0'
   shell.appendChild(rightLine)
 
   events.forEach((event) => {
     const layout = layouts.get(event.id) ?? { column: 0, columns: 1 }
-    const columnWidth = (dayWidth - eventInset * 2) / layout.columns
-    const eventTop = gridTop + ((event.startMinute - START_HOUR * 60) / TOTAL_SCHEDULE_MINUTES) * gridHeight
-    const eventHeight = (event.durationMinutes / TOTAL_SCHEDULE_MINUTES) * gridHeight
-    const eventLeft = gridLeft + event.dayIndex * dayWidth + eventInset + columnWidth * layout.column
-    const eventWidth = Math.max(44, columnWidth - (layout.columns > 1 ? 4 : 0))
+    const availableWidth = dayWidth - eventInset * 2
+    const columnGap = layout.columns > 1 ? 3 : 0
+    const columnWidth = (availableWidth - columnGap * (layout.columns - 1)) / layout.columns
+    const eventTop = gridTop + ((event.startMinute - config.startHour * 60) / totalMinutes) * gridHeight
+    const eventHeight = (event.durationMinutes / totalMinutes) * gridHeight
+    const eventLeft = gridLeft + event.dayIndex * dayWidth + eventInset + (columnWidth + columnGap) * layout.column
+    const eventWidth = columnWidth
+    const horizontalSpace = Math.max(1, eventWidth - (eventHeight < 24 ? 4 : eventHeight < 42 ? 8 : 16))
+    const verticalSpace = Math.max(1, eventHeight - (eventHeight < 24 ? 4 : eventHeight < 42 ? 8 : 16))
+    const longestUnbrokenWord = Math.max(...event.activityName.split(/\s+/).map((word) => word.length), 1)
+    const labelFontSize = Math.max(
+      4,
+      Math.min(
+        17,
+        settings.showTimeOnBlock && eventHeight >= 28 ? verticalSpace / 3.4 : verticalSpace / 1.15,
+        horizontalSpace / Math.max(1, longestUnbrokenWord * 0.58),
+      ),
+    )
     const block = document.createElement('div')
     const name = document.createElement('div')
 
@@ -317,39 +358,50 @@ const buildScheduleExportElement = (events: ScheduledEvent[], settings: PlannerS
     block.style.width = `${eventWidth}px`
     block.style.height = `${eventHeight}px`
     block.style.boxSizing = 'border-box'
-    block.style.display = 'flex'
-    block.style.flexDirection = 'column'
-    block.style.alignItems = 'center'
-    block.style.justifyContent = 'center'
+    block.style.display = 'grid'
+    block.style.placeItems = 'center'
     block.style.overflow = 'hidden'
-    block.style.borderRadius = event.durationMinutes <= 15 ? '5px' : event.durationMinutes <= 30 ? '6px' : event.durationMinutes <= 45 ? '8px' : '14px'
+    block.style.borderRadius = event.durationMinutes <= 15 ? '5px' : event.durationMinutes <= 30 ? '6px' : event.durationMinutes <= 45 ? '8px' : '10px'
     block.style.background = event.color
     block.style.padding = `${eventHeight < 24 ? 2 : eventHeight < 42 ? 4 : 8}px`
-    block.style.color = '#ffffff'
+    block.style.color = getBlockTextColor(event.color)
     block.style.textAlign = 'center'
     block.style.boxShadow = '0 2px 6px rgba(86, 58, 39, 0.14)'
 
     name.textContent = event.activityName
+    name.style.width = '100%'
     name.style.maxWidth = '100%'
-    name.style.fontSize = `${Math.max(8, Math.min(17, eventHeight / (settings.showTimeOnBlock ? 3.4 : 2.3)))}px`
+    name.style.textAlign = 'center'
+    name.style.fontSize = `${labelFontSize}px`
     name.style.fontWeight = '800'
     name.style.lineHeight = '1.12'
     name.style.overflowWrap = 'anywhere'
     name.style.wordBreak = 'break-word'
-    block.appendChild(name)
+    name.style.whiteSpace = 'normal'
 
-    if (settings.showTimeOnBlock && eventHeight >= 20) {
+    if (settings.showTimeOnBlock && eventHeight >= 28) {
       const time = document.createElement('div')
 
       time.textContent = `${formatExportClock(event.startMinute)} - ${formatExportClock(getEventEndMinute(event))}`
+      time.style.width = '100%'
       time.style.maxWidth = '100%'
-      time.style.marginTop = '3px'
+      time.style.textAlign = 'center'
+      time.style.marginTop = '2px'
       time.style.fontSize = `${Math.max(8, Math.min(12, eventHeight / 5.2))}px`
       time.style.fontWeight = '700'
       time.style.lineHeight = '1.1'
       time.style.opacity = '0.92'
-      time.style.overflowWrap = 'anywhere'
-      block.appendChild(time)
+      time.style.whiteSpace = 'nowrap'
+      const content = document.createElement('div')
+      content.style.width = '100%'
+      content.style.display = 'flex'
+      content.style.flexDirection = 'column'
+      content.style.alignItems = 'center'
+      content.style.justifyContent = 'center'
+      content.append(name, time)
+      block.appendChild(content)
+    } else {
+      block.appendChild(name)
     }
 
     shell.appendChild(block)
@@ -359,6 +411,7 @@ const buildScheduleExportElement = (events: ScheduledEvent[], settings: PlannerS
 }
 
 function App() {
+  const { mode: authMode, session, signOut } = useAuth()
   const scheduleGridRef = useRef<HTMLDivElement | null>(null)
   const scheduleExportRef = useRef<HTMLElement | null>(null)
   const factoryRef = useRef<HTMLDivElement | null>(null)
@@ -377,29 +430,130 @@ function App() {
     window.location.pathname.includes('/auth/google/callback') ||
     window.location.pathname.includes('/auth/outlook/callback'),
   )
-  const [activeScreen, setActiveScreen] = useState<'landing' | 'planner' | 'library'>('landing')
+  const [activeScreen, setActiveScreen] = useState<'landing' | 'planner' | 'library' | 'community'>('landing')
   const [plannerConfig, setPlannerConfig] = useState<PlannerViewConfig>(weeklyConfig)
   const [savedSchedules, setSavedSchedules] = useState<SavedSchedule[]>([])
   const [templates, setTemplates] = useState<Template[]>([])
-  const [templateDraftName, setTemplateDraftName] = useState<string | null>(null)
-  const [landingModal, setLandingModal] = useState<'schedule' | 'itinerary' | 'event' | 'shells' | 'template' | 'community' | 'settings' | 'profile' | null>(null)
-  const [dispenserType, setDispenserType] = useState<DispenserType>('cannon')
-  const [alienUnlocked, setAlienUnlocked] = useState(() => window.localStorage.getItem('tamie-alien-shell-unlocked') === 'true')
+  const [isTemplateDraft, setIsTemplateDraft] = useState(false)
+  const [landingModal, setLandingModal] = useState<'schedule' | 'scheduleTime' | 'itinerary' | 'event' | 'shells' | 'template' | 'chooseTemplate' | 'settings' | 'profile' | null>(null)
+  const [dispenserType, setDispenserType] = useState<DispenserType>('conveyor')
+  const [alienUnlocked, setAlienUnlocked] = useState(false)
   const [manufacturingDraft, setManufacturingDraft] = useState<TaskDraft | null>(null)
   const [itineraryError, setItineraryError] = useState('')
+  const [scheduleError, setScheduleError] = useState('')
   const [oneTimeStatus, setOneTimeStatus] = useState('')
   const [isSavingOneTime, setIsSavingOneTime] = useState(false)
   const [profile, setProfile] = useState<LocalProfile>(() => {
     const saved = window.localStorage.getItem('tamie-profile')
-    return saved ? JSON.parse(saved) : { displayName: 'Tamie planner', email: 'you@example.com', bio: 'Making space for what matters.' }
+    return saved ? JSON.parse(saved) : { displayName: 'Tamie planner', email: 'you@example.com', bio: '', avatarUrl: '' }
   })
-  const [communityStatus, setCommunityStatus] = useState('')
+  const [communityLikes, setCommunityLikes] = useState<Record<string, number>>(() => Object.fromEntries(communityDesigns.map((design) => [design.title, design.likes])))
+  const [likedCommunity, setLikedCommunity] = useState<string[]>([])
+  const [savedCommunityTemplates, setSavedCommunityTemplates] = useState<string[]>([])
+  const [saveNameDialog, setSaveNameDialog] = useState<{ kind: 'schedule' | 'template'; defaultName: string } | null>(null)
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false)
+  const [isDirty, setIsDirty] = useState(false)
+  const [isSignInOpen, setIsSignInOpen] = useState(false)
+  const [authNotice, setAuthNotice] = useState('')
+  const [isCloudLoading, setIsCloudLoading] = useState(false)
+  const [hasHydratedCloud, setHasHydratedCloud] = useState(false)
   const physics = useMatterWorld(factoryRef, activeScreen === 'planner', dispenserType)
   const [settings, setSettings] = useState<PlannerSettings>({
     showTimeOnBlock: false,
     allowOverlap: false,
   })
   const isDraggingPhysicsBlock = physics.blocks.some((block) => block.isDragging)
+  const isAuthenticated = authMode === 'authenticated' && Boolean(session)
+
+  const preserveGuestDraft = useCallback(() => {
+    if (authMode !== 'guest') return
+    window.sessionStorage.setItem('tamie-pending-guest-draft', JSON.stringify({ config: plannerConfig, events: scheduledEvents }))
+  }, [authMode, plannerConfig, scheduledEvents])
+
+  const openSignIn = useCallback(() => { preserveGuestDraft(); setIsSignInOpen(true) }, [preserveGuestDraft])
+
+  const requireAccount = useCallback((message = 'Sign in to save this to your Tamie account.') => {
+    if (isAuthenticated) return true
+    setAuthNotice(message)
+    openSignIn()
+    return false
+  }, [isAuthenticated, openSignIn])
+
+  useEffect(() => {
+    if (!session) return
+    let active = true
+    const loadCloudData = async () => {
+      setIsCloudLoading(true)
+      setHasHydratedCloud(false)
+      try {
+        const profiles = await supabase.select<ProfileRow>('profiles', session.access_token, `id=eq.${session.user.id}`)
+        let currentProfile = profiles[0]
+        if (!currentProfile) {
+          const googleName = session.user.user_metadata?.full_name ?? session.user.user_metadata?.name ?? session.user.email ?? 'Tamie planner'
+          const googleAvatar = session.user.user_metadata?.avatar_url ?? session.user.user_metadata?.picture ?? ''
+          const created = await supabase.upsert<ProfileRow>('profiles', session.access_token, {
+            id: session.user.id,
+            display_name: googleName,
+            bio: '',
+            preferences: { settings, dispenserType: 'conveyor', avatarUrl: googleAvatar },
+            selected_shell: 'conveyor',
+          }, 'id')
+          currentProfile = created[0]
+        }
+        const documents = await supabase.select<PlannerDocumentRow>('planner_documents', session.access_token, 'select=*&order=updated_at.desc')
+        const unlocks = await supabase.select<{ unlock_key: string }>('user_unlocks', session.access_token, 'select=unlock_key')
+        if (!active) return
+        if (currentProfile) {
+          const preferences = currentProfile.preferences as { settings?: PlannerSettings; dispenserType?: DispenserType; avatarUrl?: string }
+          setProfile({ displayName: currentProfile.display_name, email: session.user.email ?? '', bio: currentProfile.bio, avatarUrl: preferences.avatarUrl ?? session.user.user_metadata?.avatar_url ?? session.user.user_metadata?.picture ?? '' })
+          if (preferences.settings) setSettings(preferences.settings)
+          setDispenserType(currentProfile.selected_shell === 'cannon' ? 'conveyor' : currentProfile.selected_shell)
+        }
+        const toSchedule = (document: PlannerDocumentRow): SavedSchedule => ({
+          id: document.id, name: document.name, savedAt: document.updated_at,
+          config: document.planner_config as PlannerViewConfig,
+          events: document.events as ScheduledEvent[],
+        })
+        setSavedSchedules(documents.filter((document) => document.kind === 'schedule').map(toSchedule))
+        setTemplates(documents.filter((document) => document.kind === 'template').map(toSchedule))
+        setAlienUnlocked(unlocks.some((unlock) => unlock.unlock_key === 'alien-saucer'))
+      } catch (error) {
+        if (active) setAuthNotice(error instanceof Error ? error.message : 'Unable to load your saved Tamie data.')
+      } finally { if (active) { setIsCloudLoading(false); setHasHydratedCloud(true) } }
+    }
+    void loadCloudData()
+    return () => { active = false }
+  // Load on a completed authentication only; individual saves update local state directly.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.access_token])
+
+  useEffect(() => {
+    if (!session || !hasHydratedCloud) return
+    const timer = window.setTimeout(() => {
+      void supabase.upsert<ProfileRow>('profiles', session.access_token, {
+        id: session.user.id,
+        display_name: profile.displayName,
+        bio: profile.bio,
+        preferences: { settings, dispenserType, avatarUrl: profile.avatarUrl },
+        selected_shell: dispenserType,
+      }, 'id').catch((error) => setAuthNotice(error instanceof Error ? error.message : 'Unable to save your preferences.'))
+    }, 450)
+    return () => window.clearTimeout(timer)
+  }, [dispenserType, hasHydratedCloud, profile.avatarUrl, profile.bio, profile.displayName, session, settings])
+
+  useEffect(() => {
+    if (!session) return
+    const pending = window.sessionStorage.getItem('tamie-pending-guest-draft')
+    if (!pending) return
+    window.sessionStorage.removeItem('tamie-pending-guest-draft')
+    try {
+      const draft = JSON.parse(pending) as { config: PlannerViewConfig; events: ScheduledEvent[] }
+      if (window.confirm('Save the guest schedule you were working on to this account?')) {
+        setPlannerConfig(draft.config); setScheduledEvents(draft.events); setActiveScreen('planner')
+        setAuthNotice('Your guest draft is ready. Use Save to add it to your account.')
+      }
+    } catch { /* Ignore a malformed temporary guest draft. */ }
+  }, [session])
 
   useEffect(
     () => () => {
@@ -416,6 +570,7 @@ function App() {
 
   const handleCreateBlock = useCallback(
     (draft: TaskDraft) => {
+      setIsDirty(true)
       setMachineActive(true)
       setIsManufacturing(true)
       setManufacturingDraft(draft)
@@ -480,6 +635,7 @@ function App() {
       }
 
       setScheduledEvents((current) => [...current, nextEvent])
+      setIsDirty(true)
       return true
     },
     [plannerConfig, scheduledEvents, settings.allowOverlap],
@@ -514,6 +670,7 @@ function App() {
       setScheduledEvents((current) =>
         current.map((event) => (event.id === eventId ? movedEvent : event)),
       )
+      setIsDirty(true)
       return true
     },
     [plannerConfig, scheduledEvents, settings.allowOverlap],
@@ -528,12 +685,14 @@ function App() {
       }
 
       setScheduledEvents((current) => current.filter((scheduledEvent) => scheduledEvent.id !== event.id))
+      setIsDirty(true)
     },
     [physics],
   )
 
   const handleDeleteScheduledEvent = useCallback((eventId: string) => {
     setScheduledEvents((current) => current.filter((scheduledEvent) => scheduledEvent.id !== eventId))
+    setIsDirty(true)
   }, [])
 
   const handleSaveAsPdf = useCallback(async () => {
@@ -551,7 +710,7 @@ function App() {
       import('jspdf'),
     ])
 
-    const exportElement = buildScheduleExportElement(scheduledEvents, settings)
+    const exportElement = buildScheduleExportElement(scheduledEvents, settings, plannerConfig)
 
     document.body.appendChild(exportElement)
 
@@ -590,7 +749,7 @@ function App() {
     } finally {
       exportElement.remove()
     }
-  }, [scheduledEvents, settings])
+  }, [plannerConfig, scheduledEvents, settings])
 
   const handleOpenCalendarModal = useCallback(() => {
     setCalendarStatus(scheduledEvents.length === 0 ? 'Add at least one block before saving.' : '')
@@ -629,26 +788,46 @@ function App() {
   }, [])
 
   const openFreshPlanner = useCallback((config: PlannerViewConfig = weeklyConfig) => {
+    physics.clearBlocks()
     setPlannerConfig(config)
     setScheduledEvents([])
-    setTemplateDraftName(null)
+    setIsTemplateDraft(false)
+    setIsDirty(false)
     setLandingModal(null)
     setActiveScreen('planner')
-  }, [])
+  }, [physics])
+
+  const leavePlanner = useCallback(() => {
+    physics.clearBlocks()
+    setMachineActive(false)
+    setManufacturingDraft(null)
+    setIsManufacturing(false)
+    setIsDirty(false)
+    setLeaveConfirmOpen(false)
+    setActiveScreen('landing')
+  }, [physics])
+
+  const requestHome = useCallback(() => {
+    if (activeScreen === 'planner' && (isDirty || physics.blocks.length > 0)) {
+      setLeaveConfirmOpen(true)
+      return
+    }
+    leavePlanner()
+  }, [activeScreen, isDirty, leavePlanner, physics.blocks.length])
 
   const handleLandingAction = useCallback((action: string) => {
     if (action === 'View Schedules') {
       setActiveScreen('library')
       return
     }
+    if (action === 'Community Designs') { setActiveScreen('community'); return }
+    if (['Create a Template', 'Settings', 'My Profile'].includes(action) && !requireAccount()) return
     setLandingModal(
       action === 'Shells'
         ? 'shells'
         : action === 'Create a Template'
           ? 'template'
-          : action === 'Community Designs'
-            ? 'community'
-            : action === 'Settings'
+          : action === 'Settings'
               ? 'settings'
               : action === 'My Profile'
                 ? 'profile'
@@ -659,7 +838,7 @@ function App() {
             : 'event',
     )
     setOneTimeStatus('')
-  }, [])
+  }, [requireAccount])
 
   const handleCreateItinerary = useCallback((event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -680,50 +859,129 @@ function App() {
     openFreshPlanner(createItineraryConfig(start, end, startHour, endHour))
   }, [openFreshPlanner])
 
+  const handleCreateBlankSchedule = useCallback((event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const values = new FormData(event.currentTarget)
+    const startHour = Number(values.get('startHour') ?? 8)
+    const endHour = Number(values.get('endHour') ?? 22)
+    if (!Number.isInteger(startHour) || !Number.isInteger(endHour) || startHour < 0 || endHour > 24 || endHour <= startHour) {
+      setScheduleError('Choose whole hours, with an end time after the start time.')
+      return
+    }
+    setScheduleError('')
+    openFreshPlanner(createWeeklyConfig(startHour, endHour))
+  }, [openFreshPlanner])
+
   const handleSaveSnapshot = useCallback(() => {
-    const isTemplate = templateDraftName !== null
-    const defaultName = templateDraftName ?? (plannerConfig.mode === 'itinerary' ? 'My trip itinerary' : 'My weekly schedule')
-    const name = window.prompt(`Name this ${isTemplate ? 'template' : 'schedule'}`, defaultName)?.trim()
+    if (!requireAccount()) return
+    setSaveNameDialog({ kind: isTemplateDraft ? 'template' : 'schedule', defaultName: isTemplateDraft ? 'My new template' : plannerConfig.mode === 'itinerary' ? 'My trip itinerary' : 'My weekly schedule' })
+  }, [isTemplateDraft, plannerConfig.mode, requireAccount])
+
+  const completeSaveSnapshot = useCallback(async (rawName: string) => {
+    const name = rawName.trim()
     if (!name) return
+    const isTemplate = saveNameDialog?.kind === 'template'
+    if (!session || !isTemplate && saveNameDialog?.kind !== 'schedule') return
     const snapshot = {
       id: crypto.randomUUID(), name, savedAt: new Date().toISOString(), config: plannerConfig,
       events: structuredClone(scheduledEvents),
     }
-    if (isTemplate) {
-      setTemplates((current) => [snapshot, ...current])
-      setTemplateDraftName(null)
-    } else {
-      setSavedSchedules((current) => [snapshot, ...current])
-    }
-  }, [plannerConfig, scheduledEvents, templateDraftName])
+    try {
+      const saved = await supabase.upsert<PlannerDocumentRow>('planner_documents', session!.access_token, {
+        id: snapshot.id, user_id: session!.user.id, kind: isTemplate ? 'template' : 'schedule', name: snapshot.name,
+        planner_config: snapshot.config, events: snapshot.events,
+      }, 'id')
+      const document = saved[0]
+      const cloudSnapshot = { ...snapshot, id: document.id, savedAt: document.updated_at }
+      if (isTemplate) { setTemplates((current) => [cloudSnapshot, ...current]); setIsTemplateDraft(false) }
+      else setSavedSchedules((current) => [cloudSnapshot, ...current])
+      setIsDirty(false)
+      setSaveNameDialog(null)
+    } catch (error) { setAuthNotice(error instanceof Error ? error.message : 'Unable to save your schedule.') }
+  }, [plannerConfig, saveNameDialog, scheduledEvents, session])
 
   const handleOpenSaved = useCallback((saved: SavedSchedule) => {
     setPlannerConfig(saved.config)
     setScheduledEvents(structuredClone(saved.events))
-    setTemplateDraftName(null)
+    physics.clearBlocks()
+    setIsTemplateDraft(false)
+    setIsDirty(false)
     setActiveScreen('planner')
-  }, [])
+  }, [physics])
 
   const handleStartBlankTemplate = useCallback(() => {
-    const name = window.prompt('Name your template', 'My new template')?.trim()
-    if (!name) return
+    if (!requireAccount()) return
+    physics.clearBlocks()
     setPlannerConfig(weeklyConfig)
     setScheduledEvents([])
-    setTemplateDraftName(name)
+    setIsTemplateDraft(true)
+    setIsDirty(false)
     setLandingModal(null)
     setActiveScreen('planner')
+  }, [physics, requireAccount])
+
+  const handleRenameDocument = useCallback(async (item: SavedSchedule, kind: 'schedule' | 'template', rawName: string) => {
+    if (!requireAccount()) return
+    const name = rawName.trim()
+    if (!name) throw new Error('Give this item a name.')
+    try {
+      await supabase.update('planner_documents', session!.access_token, `id=eq.${item.id}`, { name })
+      ;(kind === 'template' ? setTemplates : setSavedSchedules)((items) => items.map((entry) => entry.id === item.id ? { ...entry, name } : entry))
+    } catch (error) { throw new Error(error instanceof Error ? error.message : 'Unable to rename this item.') }
+  }, [requireAccount, session])
+
+  const handleDeleteDocument = useCallback(async (item: SavedSchedule, kind: 'schedule' | 'template') => {
+    if (!requireAccount()) return
+    try {
+      await supabase.remove('planner_documents', session!.access_token, `id=eq.${item.id}`)
+      ;(kind === 'template' ? setTemplates : setSavedSchedules)((items) => items.filter((entry) => entry.id !== item.id))
+    } catch (error) { throw new Error(error instanceof Error ? error.message : 'Unable to delete this item.') }
+  }, [requireAccount, session])
+
+  const handleShareDocument = useCallback(async (item: SavedSchedule, kind: 'schedule' | 'template') => {
+    const text = `Check out my Tamie ${kind}: ${item.name} (${item.events.length} blocks).`
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: item.name, text })
+      } else {
+        await navigator.clipboard.writeText(text)
+        window.alert('Share text copied to your clipboard.')
+      }
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return
+      window.alert('Unable to share this item right now.')
+    }
   }, [])
 
-  const handleCreateTemplateFromSchedule = useCallback((saved: SavedSchedule) => {
-    const name = window.prompt('Name this template', `${saved.name} template`)?.trim()
-    if (!name) return
-    setTemplates((current) => [{
-      ...structuredClone(saved),
-      id: crypto.randomUUID(),
-      name,
-      savedAt: new Date().toISOString(),
-    }, ...current])
-  }, [])
+  const getCommunityEvents = useCallback((design: CommunityDesign): ScheduledEvent[] => design.events.map((event, index) => ({ ...event, id: `${design.title}-${index}-${crypto.randomUUID()}` })), [])
+
+  const handleTryCommunityDesign = useCallback((design: CommunityDesign) => {
+    physics.clearBlocks()
+    setPlannerConfig(weeklyConfig)
+    setScheduledEvents(getCommunityEvents(design))
+    setIsTemplateDraft(false)
+    setIsDirty(true)
+    setActiveScreen('planner')
+  }, [getCommunityEvents, physics])
+
+  const handleLikeCommunityDesign = useCallback((design: CommunityDesign) => {
+    setLikedCommunity((current) => current.includes(design.title) ? current.filter((title) => title !== design.title) : [...current, design.title])
+    setCommunityLikes((current) => ({ ...current, [design.title]: current[design.title] + (likedCommunity.includes(design.title) ? -1 : 1) }))
+  }, [likedCommunity])
+
+  const handleSaveCommunityTemplate = useCallback(async (design: CommunityDesign) => {
+    if (savedCommunityTemplates.includes(design.title)) return
+    if (!requireAccount('Sign in to save community designs as templates.')) return
+    try {
+      const events = getCommunityEvents(design)
+      const created = await supabase.upsert<PlannerDocumentRow>('planner_documents', session!.access_token, {
+        user_id: session!.user.id, kind: 'template', name: `${design.title} template`, planner_config: weeklyConfig, events,
+      })
+      const document = created[0]
+      setTemplates((current) => [{ id: document.id, name: document.name, savedAt: document.updated_at, config: weeklyConfig, events }, ...current])
+      setSavedCommunityTemplates((current) => [...current, design.title])
+    } catch (error) { setAuthNotice(error instanceof Error ? error.message : 'Unable to save this community template.') }
+  }, [getCommunityEvents, requireAccount, savedCommunityTemplates, session])
 
   const handleOneTimeEvent = useCallback(async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -759,6 +1017,17 @@ function App() {
     )
   }
 
+  if (authMode === 'loading') {
+    return <main className="grid min-h-screen place-items-center bg-[#fff0e4] text-lg font-extrabold text-[#6b5b51]">Loading Tamie…</main>
+  }
+
+  if (authMode === 'welcome') {
+    return <>
+      <AuthWelcome onSignIn={openSignIn} />
+      {isSignInOpen ? <SignInDialog onClose={() => setIsSignInOpen(false)} /> : null}
+    </>
+  }
+
   if (activeScreen === 'landing') {
     return (
       <>
@@ -766,27 +1035,36 @@ function App() {
           onAction={handleLandingAction}
           alienUnlocked={alienUnlocked}
           onAlienUnlock={() => {
-            window.localStorage.setItem('tamie-alien-shell-unlocked', 'true')
+            if (!requireAccount('Sign in to collect shells and keep them on your profile.')) return false
             setAlienUnlocked(true)
+            void supabase.upsert('user_unlocks', session!.access_token, { user_id: session!.user.id, unlock_key: 'alien-saucer' }, 'user_id,unlock_key')
+              .catch((error) => { setAlienUnlocked(false); setAuthNotice(error instanceof Error ? error.message : 'Unable to save this unlock.') })
+            return true
           }}
         />
+        {isAuthenticated ? <button type="button" className="fixed bottom-4 right-4 z-[110] rounded-xl bg-white/90 px-3 py-2 text-sm font-extrabold text-[#5b514b] shadow-md" onClick={() => void signOut()}>Sign out</button> : null}
+        {isCloudLoading ? <div className="fixed left-1/2 top-4 z-[110] -translate-x-1/2 rounded-full bg-[#4fc36d] px-4 py-2 text-sm font-extrabold text-white shadow-md">Loading your saved Tamie…</div> : null}
         {landingModal ? (
           <div className="fixed inset-0 z-[120] grid place-items-center bg-[#3f3028]/35 p-4" role="dialog" aria-modal="true" onClick={() => setLandingModal(null)}>
             <section className="w-full max-w-lg rounded-[22px] border border-[#f0d4bd] bg-[#fff8ee] p-6 shadow-[0_24px_64px_rgba(76,49,33,0.25)]" onClick={(event) => event.stopPropagation()}>
-              <div className="mb-5 flex items-start justify-between gap-4"><div><h2 className="text-2xl font-extrabold text-[#3f3c3b]">{landingModal === 'shells' ? 'Choose your dispenser' : landingModal === 'schedule' ? 'Create a schedule' : landingModal === 'itinerary' ? 'Plan a trip' : 'Add a one-time event'}</h2><p className="mt-1 text-sm font-semibold text-[#74655b]">{landingModal === 'shells' ? 'Pick the machine that sends your schedule blocks into the workspace.' : landingModal === 'schedule' ? 'Choose a starting point for your next plan.' : landingModal === 'itinerary' ? 'Set the days and rhythm for your trip.' : 'Send one dated event straight to your calendar.'}</p></div><button className="rounded-lg px-2 text-xl text-[#766358] hover:bg-[#f7dfcf]" onClick={() => setLandingModal(null)} aria-label="Close">×</button></div>
-              {landingModal === 'shells' ? <div className="grid gap-3 sm:grid-cols-3">
-                <button type="button" className={`rounded-2xl border-2 p-4 text-left transition hover:-translate-y-0.5 ${dispenserType === 'cannon' ? 'border-[#ff9b78] bg-[#fff0e4] shadow-[0_5px_0_#e87860]' : 'border-[#edd8c7] bg-white/70'}`} onClick={() => { setDispenserType('cannon'); setLandingModal(null) }}><span className="mb-3 grid h-20 place-items-center rounded-xl bg-[#ffad91] text-4xl">◖</span><strong className="block text-[#4a3e38]">Cannon</strong><span className="mt-1 block text-xs font-semibold text-[#7c695e]">The original quick-launch dispenser.</span></button>
-                <button type="button" className={`rounded-2xl border-2 p-4 text-left transition hover:-translate-y-0.5 ${dispenserType === 'conveyor' ? 'border-[#ff9b78] bg-[#fff0e4] shadow-[0_5px_0_#e87860]' : 'border-[#edd8c7] bg-white/70'}`} onClick={() => { setDispenserType('conveyor'); setLandingModal(null) }}><span className="mb-3 grid h-20 place-items-center rounded-xl bg-[#f0e1cf] text-4xl">⌒</span><strong className="block text-[#4a3e38]">Overhead conveyor</strong><span className="mt-1 block text-xs font-semibold text-[#7c695e]">Carries each block around the loop before release.</span></button>
-                {alienUnlocked ? <button type="button" className={`rounded-2xl border-2 p-4 text-left transition hover:-translate-y-0.5 ${dispenserType === 'alien' ? 'border-[#9cdb6c] bg-[#efffe3] shadow-[0_5px_0_#76ae51]' : 'border-[#edd8c7] bg-white/70'}`} onClick={() => { setDispenserType('alien'); setLandingModal(null) }}><span className="mb-3 grid h-20 place-items-center rounded-xl bg-[#e4f8cf] text-3xl">UFO</span><strong className="block text-[#4a3e38]">Alien saucer</strong><span className="mt-1 block text-xs font-semibold text-[#7c695e]">Beams each new block into the workspace.</span></button> : null}
+              <div className="mb-5 flex items-start justify-between gap-4"><div><h2 className="text-2xl font-extrabold text-[#3f3c3b]">{landingModal === 'shells' ? 'Choose your dispenser' : landingModal === 'schedule' ? 'Create a schedule' : landingModal === 'scheduleTime' ? 'Set your schedule hours' : landingModal === 'template' ? 'Create a template' : landingModal === 'chooseTemplate' ? 'Choose a template' : landingModal === 'itinerary' ? 'Plan a trip' : landingModal === 'profile' ? 'My profile' : landingModal === 'settings' ? 'Settings' : 'Add a one-time event'}</h2><p className="mt-1 text-sm font-semibold text-[#74655b]">{landingModal === 'shells' ? 'Pick the machine that sends your schedule blocks into the workspace.' : landingModal === 'schedule' ? 'Choose a starting point for your next plan.' : landingModal === 'scheduleTime' ? 'Choose the start and end of each day. Schedules longer than 16 hours scroll vertically.' : landingModal === 'template' ? 'Build a reusable plan and name it when you save.' : landingModal === 'chooseTemplate' ? 'Choose a saved template to use as your new schedule.' : landingModal === 'itinerary' ? 'Set the days and rhythm for your trip.' : landingModal === 'profile' ? '' : landingModal === 'settings' ? 'Adjust your planner preferences.' : 'Send one dated event straight to your calendar.'}</p></div><button className="rounded-lg px-2 text-xl text-[#766358] hover:bg-[#f7dfcf]" onClick={() => setLandingModal(null)} aria-label="Close">×</button></div>
+              {landingModal === 'shells' ? <div className="grid gap-4 sm:grid-cols-2">
+                <button type="button" className={`overflow-hidden rounded-2xl border-2 bg-white p-3 text-center transition hover:-translate-y-0.5 ${dispenserType === 'conveyor' ? 'border-[#ff9b78] shadow-[0_5px_0_#e87860]' : 'border-[#edd8c7]'}`} onClick={() => { setDispenserType('conveyor'); setLandingModal(null) }}><img className="mx-auto h-36 w-full object-contain" src={conveyorShellImage} alt="Overhead conveyor shell" /><strong className="mt-2 block text-[#4a3e38]">Overhead conveyor</strong></button>
+                {alienUnlocked ? <button type="button" className={`overflow-hidden rounded-2xl border-2 bg-white p-3 text-center transition hover:-translate-y-0.5 ${dispenserType === 'alien' ? 'border-[#9cdb6c] shadow-[0_5px_0_#76ae51]' : 'border-[#edd8c7]'}`} onClick={() => { setDispenserType('alien'); setLandingModal(null) }}><img className="mx-auto h-36 w-full object-contain" src={alienShipImage} alt="Alien saucer shell" /><strong className="mt-2 block text-[#4a3e38]">Alien saucer</strong></button> : null}
               </div> : null}
               {landingModal === 'template' ? <div className="grid gap-3 sm:grid-cols-2"><button type="button" className="rounded-2xl border-2 border-[#9271d9] bg-[#f3edff] p-5 text-left shadow-[0_5px_0_#7658bb] transition hover:-translate-y-0.5" onClick={handleStartBlankTemplate}><strong className="block text-lg text-[#4a3e38]">Start from nothing</strong><span className="mt-2 block text-sm font-semibold text-[#6f5b86]">Open a blank weekly canvas, then save it as a reusable template.</span></button><button type="button" className="rounded-2xl border-2 border-[#decdf4] bg-white/70 p-5 text-left transition hover:-translate-y-0.5" onClick={() => { setLandingModal(null); setActiveScreen('library') }}><strong className="block text-lg text-[#4a3e38]">Use a saved schedule</strong><span className="mt-2 block text-sm font-semibold text-[#6f5b86]">Choose a schedule in your library and turn it into a template.</span></button></div> : null}
-              {landingModal === 'community' ? <div><div className="grid max-h-[390px] gap-3 overflow-y-auto pr-1 sm:grid-cols-2">{communityDesigns.map((design) => <article key={design.title} className="overflow-hidden rounded-2xl border border-[#edd8c7] bg-white"><div className="flex h-24 gap-2 p-3" style={{ background: `linear-gradient(135deg, ${design.colors[0]}, ${design.colors[1]})` }}>{design.colors.map((color, index) => <span key={color} className="mt-auto block flex-1 rounded-md" style={{ height: `${38 + index * 13}px`, background: color }} />)}</div><div className="p-3"><h3 className="font-extrabold text-[#4a3e38]">{design.title}</h3><p className="text-xs font-bold text-[#9a7868]">by {design.creator}</p><p className="mt-2 text-xs font-semibold text-[#74655b]">{design.description}</p><button type="button" className="mt-3 rounded-lg bg-[#f5ddf0] px-3 py-2 text-xs font-extrabold text-[#8b4775]" onClick={() => setCommunityStatus(`Saved “${design.title}” for preview. Community downloads arrive with accounts.`)}>Save for later</button></div></article>)}</div>{communityStatus ? <p className="mt-3 rounded-lg bg-[#fff0e4] p-3 text-sm font-bold text-[#7a5d4e]">{communityStatus}</p> : null}</div> : null}
-              {landingModal === 'settings' ? <div className="grid gap-2"><label className="flex items-center justify-between rounded-xl bg-white/70 p-3 text-sm font-bold text-[#5b514b]">Show time on scheduled blocks<input type="checkbox" className="h-4 w-4 accent-[#ff8767]" checked={settings.showTimeOnBlock} onChange={(event) => updateSettings({ showTimeOnBlock: event.target.checked })} /></label><label className="flex items-center justify-between rounded-xl bg-white/70 p-3 text-sm font-bold text-[#5b514b]">Allow overlapping blocks<input type="checkbox" className="h-4 w-4 accent-[#ff8767]" checked={settings.allowOverlap} onChange={(event) => updateSettings({ allowOverlap: event.target.checked })} /></label><label className="rounded-xl bg-white/70 p-3 text-sm font-bold text-[#5b514b]">Default shell<select className="mt-2 w-full rounded-lg border border-[#edd8c7] bg-white p-2" value={dispenserType} onChange={(event) => setDispenserType(event.target.value as DispenserType)}><option value="cannon">Cannon</option><option value="conveyor">Overhead conveyor</option>{alienUnlocked ? <option value="alien">Alien saucer</option> : null}</select></label></div> : null}
-              {landingModal === 'profile' ? <form className="grid gap-3" onSubmit={(event) => { event.preventDefault(); window.localStorage.setItem('tamie-profile', JSON.stringify(profile)); setLandingModal(null) }}><label className="text-sm font-bold text-[#5b514b]">Display name<input className="mt-1 w-full rounded-lg border border-[#edd8c7] bg-white px-3 py-2" value={profile.displayName} onChange={(event) => setProfile((current) => ({ ...current, displayName: event.target.value }))} /></label><label className="text-sm font-bold text-[#5b514b]">Email<input type="email" className="mt-1 w-full rounded-lg border border-[#edd8c7] bg-white px-3 py-2" value={profile.email} onChange={(event) => setProfile((current) => ({ ...current, email: event.target.value }))} /></label><label className="text-sm font-bold text-[#5b514b]">A little about you<textarea className="mt-1 min-h-20 w-full rounded-lg border border-[#edd8c7] bg-white px-3 py-2" value={profile.bio} onChange={(event) => setProfile((current) => ({ ...current, bio: event.target.value }))} /></label><button className="rounded-xl bg-[#4fc36d] px-4 py-3 font-extrabold text-white shadow-[0_5px_0_#339d50]">Save local profile</button></form> : null}
+              {landingModal === 'settings' ? <div className="grid gap-2"><label className="flex items-center justify-between rounded-xl bg-white/70 p-3 text-sm font-bold text-[#5b514b]">Show time on scheduled blocks<input type="checkbox" className="h-4 w-4 accent-[#ff8767]" checked={settings.showTimeOnBlock} onChange={(event) => updateSettings({ showTimeOnBlock: event.target.checked })} /></label><label className="flex items-center justify-between rounded-xl bg-white/70 p-3 text-sm font-bold text-[#5b514b]">Allow overlapping blocks<input type="checkbox" className="h-4 w-4 accent-[#ff8767]" checked={settings.allowOverlap} onChange={(event) => updateSettings({ allowOverlap: event.target.checked })} /></label><label className="rounded-xl bg-white/70 p-3 text-sm font-bold text-[#5b514b]">Default shell<select className="mt-2 w-full rounded-lg border border-[#edd8c7] bg-white p-2" value={dispenserType} onChange={(event) => setDispenserType(event.target.value as DispenserType)}><option value="conveyor">Overhead conveyor</option>{alienUnlocked ? <option value="alien">Alien saucer</option> : null}</select></label></div> : null}
+              {landingModal === 'profile' ? <form className="grid gap-3" onSubmit={(event) => { event.preventDefault(); window.localStorage.setItem('tamie-profile', JSON.stringify(profile)); setLandingModal(null) }}><div className="flex items-center gap-3">{profile.avatarUrl ? <img className="h-14 w-14 rounded-full object-cover" src={profile.avatarUrl} alt="Profile" /> : <span className="grid h-14 w-14 place-items-center rounded-full bg-[#dff3df] text-xl font-black text-[#35834b]">{profile.displayName.slice(0, 1).toUpperCase()}</span>}</div><label className="text-sm font-bold text-[#5b514b]">Display name<input className="mt-1 w-full rounded-lg border border-[#edd8c7] bg-white px-3 py-2" value={profile.displayName} onChange={(event) => setProfile((current) => ({ ...current, displayName: event.target.value }))} /></label><label className="text-sm font-bold text-[#5b514b]">Email<input type="email" disabled className="mt-1 w-full cursor-not-allowed rounded-lg border border-[#edd8c7] bg-[#f5eee8] px-3 py-2 text-[#74655b]" value={profile.email} /></label><label className="text-sm font-bold text-[#5b514b]">A little about you<textarea className="mt-1 min-h-20 w-full rounded-lg border border-[#edd8c7] bg-white px-3 py-2" value={profile.bio} onChange={(event) => setProfile((current) => ({ ...current, bio: event.target.value }))} /></label><button className="rounded-xl bg-[#4fc36d] px-4 py-3 font-extrabold text-white shadow-[0_5px_0_#339d50]">Save profile</button></form> : null}
               {landingModal === 'schedule' ? <div className="grid gap-3 sm:grid-cols-3">
-                <button className="rounded-2xl border-2 border-[#ff9b78] bg-[#fff0e4] p-4 text-left shadow-[0_5px_0_#e87860] transition hover:-translate-y-0.5" onClick={() => openFreshPlanner()}><strong className="block text-[#4a3e38]">Start empty</strong><span className="mt-1 block text-xs font-semibold text-[#7c695e]">Build a fresh weekly rhythm.</span></button>
-                {['Start from template', 'Import a schedule'].map((label) => <button key={label} disabled className="rounded-2xl border border-[#edd8c7] bg-white/60 p-4 text-left opacity-60"><strong className="block text-[#4a3e38]">{label}</strong><span className="mt-1 block text-xs font-semibold text-[#7c695e]">Coming soon</span></button>)}
+                <button className="rounded-2xl border-2 border-[#ff9b78] bg-[#fff0e4] p-4 text-left shadow-[0_5px_0_#e87860] transition hover:-translate-y-0.5" onClick={() => { setScheduleError(''); setLandingModal('scheduleTime') }}><strong className="block text-[#4a3e38]">Start empty</strong><span className="mt-1 block text-xs font-semibold text-[#7c695e]">Build a fresh weekly rhythm.</span></button>
+                <button type="button" className="rounded-2xl border-2 border-[#9271d9] bg-[#f3edff] p-4 text-left transition hover:-translate-y-0.5" onClick={() => setLandingModal('chooseTemplate')}><strong className="block text-[#4a3e38]">Start from template</strong><span className="mt-1 block text-xs font-semibold text-[#6f5b86]">Use one of your saved starting points.</span></button>
+                <button disabled className="rounded-2xl border border-[#edd8c7] bg-white/60 p-4 text-left opacity-60"><strong className="block text-[#4a3e38]">Import a schedule</strong><span className="mt-1 block text-xs font-semibold text-[#7c695e]">Coming soon</span></button>
               </div> : null}
+              {landingModal === 'chooseTemplate' ? <div className="grid max-h-[340px] gap-3 overflow-y-auto pr-1">{templates.length ? templates.map((template) => <button key={template.id} type="button" className="rounded-xl border border-[#decdf4] bg-white p-4 text-left transition hover:bg-[#f8f3ff]" onClick={() => { physics.clearBlocks(); setPlannerConfig(structuredClone(template.config)); setScheduledEvents(structuredClone(template.events)); setIsTemplateDraft(false); setIsDirty(false); setLandingModal(null); setActiveScreen('planner') }}><strong className="block text-[#4a3e38]">{template.name}</strong><span className="mt-1 block text-xs font-semibold text-[#74655b]">{template.events.length} blocks</span></button>) : <p className="rounded-xl bg-white/70 p-4 text-sm font-semibold text-[#74655b]">You have no saved templates yet. Create one from the Templates option first.</p>}</div> : null}
+              {landingModal === 'scheduleTime' ? <form className="grid gap-4" onSubmit={handleCreateBlankSchedule}>
+                <div className="grid grid-cols-2 gap-3"><label className="text-sm font-bold text-[#5b514b]">Day starts<input required name="startHour" type="number" min="0" max="23" defaultValue="8" className="mt-1 w-full rounded-lg border border-[#edd8c7] bg-white px-3 py-2" /></label><label className="text-sm font-bold text-[#5b514b]">Day ends<input required name="endHour" type="number" min="1" max="24" defaultValue="22" className="mt-1 w-full rounded-lg border border-[#edd8c7] bg-white px-3 py-2" /></label></div>
+                {scheduleError ? <p className="rounded-lg bg-[#ffe2d7] px-3 py-2 text-sm font-bold text-[#9a4a39]">{scheduleError}</p> : null}<button className="rounded-xl bg-[#ff7f67] px-4 py-3 font-extrabold text-white shadow-[0_5px_0_#d96250]">Create schedule</button>
+              </form> : null}
               {landingModal === 'itinerary' ? <form className="grid gap-4" onSubmit={handleCreateItinerary}>
                 <div className="grid grid-cols-2 gap-3"><label className="text-sm font-bold text-[#5b514b]">Start date<input required name="startDate" type="date" className="mt-1 w-full rounded-lg border border-[#edd8c7] bg-white px-3 py-2" /></label><label className="text-sm font-bold text-[#5b514b]">End date<input required name="endDate" type="date" className="mt-1 w-full rounded-lg border border-[#edd8c7] bg-white px-3 py-2" /></label></div>
                 <div className="grid grid-cols-2 gap-3"><label className="text-sm font-bold text-[#5b514b]">Day starts<input name="startHour" type="number" min="0" max="23" defaultValue="8" className="mt-1 w-full rounded-lg border border-[#edd8c7] bg-white px-3 py-2" /></label><label className="text-sm font-bold text-[#5b514b]">Day ends<input name="endHour" type="number" min="1" max="24" defaultValue="22" className="mt-1 w-full rounded-lg border border-[#edd8c7] bg-white px-3 py-2" /></label></div>
@@ -796,29 +1074,24 @@ function App() {
             </section>
           </div>
         ) : null}
+        {isSignInOpen ? <SignInDialog onClose={() => setIsSignInOpen(false)} /> : null}
+        {authNotice ? <div className="fixed bottom-4 left-1/2 z-[190] -translate-x-1/2 rounded-xl bg-[#4b403a] px-4 py-3 text-sm font-bold text-white shadow-xl"><span>{authNotice}</span><button className="ml-3 text-lg" onClick={() => setAuthNotice('')} aria-label="Dismiss notice">×</button></div> : null}
       </>
     )
   }
 
-  if (activeScreen === 'library' && true) {
-    const LibraryCard = ({ item, template = false }: { item: SavedSchedule; template?: boolean }) => (
-      <article className="rounded-[20px] border border-[#f0d8c5] bg-[#fffaf0] p-5 shadow-[0_8px_22px_rgba(101,65,43,0.11)]">
-        <p className="text-xs font-extrabold uppercase tracking-wide text-[#a66b55]">{template ? 'Reusable template' : item.config.mode === 'itinerary' ? 'Itinerary' : 'Weekly plan'}</p>
-        <h3 className="mt-1 text-xl font-extrabold">{item.name}</h3>
-        <p className="mt-1 text-sm font-semibold text-[#75645a]">{item.events.length} blocks · Saved {new Date(item.savedAt).toLocaleDateString()}</p>
-        <div className="mt-5 flex flex-wrap gap-2">
-          <button className="rounded-lg bg-[#ff8a70] px-3 py-2 text-sm font-extrabold text-white" onClick={() => handleOpenSaved(item)}>Open</button>
-          {!template ? <button className="rounded-lg bg-[#f0e4ff] px-3 py-2 text-sm font-extrabold text-[#7658bb]" onClick={() => handleCreateTemplateFromSchedule(item)}>Make template</button> : null}
-          <button className="rounded-lg bg-[#f8dfd0] px-3 py-2 text-sm font-extrabold" onClick={() => { const name = window.prompt('Rename', item.name)?.trim(); if (name) (template ? setTemplates : setSavedSchedules)((items) => items.map((entry) => entry.id === item.id ? { ...entry, name } : entry)) }}>Rename</button>
-          <button className="rounded-lg px-2 py-2 text-sm font-bold text-[#a34c43]" onClick={() => (template ? setTemplates : setSavedSchedules)((items) => items.filter((entry) => entry.id !== item.id))}>Delete</button>
-        </div>
-      </article>
-    )
-
-    return <main className="min-h-screen bg-[#fff0e4] p-5 text-[#3f3c3b]"><header className="mx-auto flex max-w-5xl items-center justify-between"><div><p className="text-sm font-bold text-[#a66b55]">Tamie library</p><h1 className="text-3xl font-extrabold">Your schedules & templates</h1></div><button className="rounded-xl bg-white px-4 py-2 font-bold shadow-sm" onClick={() => setActiveScreen('landing')}>Home</button></header><section className="mx-auto mt-8 max-w-5xl"><details open><summary className="cursor-pointer list-none border-b-2 border-[#ebc9b3] pb-3 text-xl font-extrabold">Schedules <span className="ml-2 text-sm text-[#a66b55]">{savedSchedules.length}</span></summary><div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{savedSchedules.length ? savedSchedules.map((saved) => <LibraryCard key={saved.id} item={saved} />) : <div className="rounded-[20px] border border-dashed border-[#e6c8b3] bg-[#fffaf0]/70 p-8 text-center font-semibold text-[#766358] sm:col-span-2 lg:col-span-3">Your saved schedules will appear here.</div>}</div></details><details open className="mt-8"><summary className="cursor-pointer list-none border-b-2 border-[#d9c5ef] pb-3 text-xl font-extrabold text-[#644b83]">Templates <span className="ml-2 text-sm text-[#8d6bb3]">{templates.length}</span></summary><div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{templates.length ? templates.map((template) => <LibraryCard key={template.id} item={template} template />) : <div className="rounded-[20px] border border-dashed border-[#d9c5ef] bg-[#fbf8ff] p-8 text-center font-semibold text-[#766358] sm:col-span-2 lg:col-span-3">Create a template from the landing page or turn an existing schedule into one.</div>}</div></details></section></main>
+  if (activeScreen === 'library' && isSignInOpen) {
+    return <><main className="min-h-screen bg-[#fff0e4]" /><SignInDialog onClose={() => setIsSignInOpen(false)} /></>
   }
 
-  if (activeScreen === 'library') return <main className="min-h-screen bg-[#fff0e4] p-5 text-[#3f3c3b]"><header className="mx-auto flex max-w-5xl items-center justify-between"><div><p className="text-sm font-bold text-[#a66b55]">Tamie library</p><h1 className="text-3xl font-extrabold">My Schedules</h1></div><button className="rounded-xl bg-white px-4 py-2 font-bold shadow-sm" onClick={() => setActiveScreen('landing')}>Home</button></header><section className="mx-auto mt-8 grid max-w-5xl gap-4 sm:grid-cols-2 lg:grid-cols-3">{savedSchedules.length ? savedSchedules.map((saved) => <article key={saved.id} className="rounded-[20px] border border-[#f0d8c5] bg-[#fffaf0] p-5 shadow-[0_8px_22px_rgba(101,65,43,0.11)]"><p className="text-xs font-extrabold uppercase tracking-wide text-[#a66b55]">{saved.config.mode === 'itinerary' ? 'Itinerary' : 'Weekly plan'}</p><h2 className="mt-1 text-xl font-extrabold">{saved.name}</h2><p className="mt-1 text-sm font-semibold text-[#75645a]">Saved {new Date(saved.savedAt).toLocaleDateString()}</p><div className="mt-5 flex gap-2"><button className="rounded-lg bg-[#ff8a70] px-3 py-2 text-sm font-extrabold text-white" onClick={() => handleOpenSaved(saved)}>Open</button><button className="rounded-lg bg-[#f8dfd0] px-3 py-2 text-sm font-extrabold" onClick={() => { const name = window.prompt('Rename schedule', saved.name)?.trim(); if (name) setSavedSchedules((items) => items.map((item) => item.id === saved.id ? { ...item, name } : item)) }}>Rename</button><button className="rounded-lg px-2 text-sm font-bold text-[#a34c43]" onClick={() => setSavedSchedules((items) => items.filter((item) => item.id !== saved.id))}>Delete</button></div></article>) : <div className="rounded-[20px] border border-dashed border-[#e6c8b3] bg-[#fffaf0]/70 p-8 text-center font-semibold text-[#766358] sm:col-span-2 lg:col-span-3">Your saved schedules will appear here. Build a plan, then use “Save to My Schedules.”</div>}</section></main>
+  if (activeScreen === 'community') {
+    const designs = [...communityDesigns].sort((first, second) => communityLikes[second.title] - communityLikes[first.title])
+    return <main className="min-h-screen bg-[#fff0e4] p-5 text-[#3f3c3b]"><header className="mx-auto flex max-w-6xl items-center justify-between gap-4"><div><p className="text-sm font-bold text-[#b04f84]">Tamie community</p><h1 className="text-3xl font-extrabold">Community designs</h1><p className="mt-1 text-sm font-semibold text-[#74655b]">Try a design, make it yours, then save it to your schedules.</p></div><button className="rounded-xl bg-white px-4 py-2 font-bold shadow-sm" onClick={requestHome}>Home</button></header><section className="mx-auto mt-8 grid max-w-6xl gap-5 sm:grid-cols-2 lg:grid-cols-3">{designs.map((design) => <article key={design.title} className="overflow-hidden rounded-[20px] border border-[#edd8c7] bg-white shadow-[0_8px_22px_rgba(101,65,43,0.11)]"><div className="flex h-28 gap-2 p-4" style={{ background: `linear-gradient(135deg, ${design.colors[0]}, ${design.colors[1]})` }}>{design.colors.map((color, index) => <span key={color} className="mt-auto block flex-1 rounded-md" style={{ height: `${38 + index * 13}px`, background: color }} />)}</div><div className="p-4"><h2 className="text-xl font-extrabold">{design.title}</h2><p className="mt-1 text-sm font-bold text-[#9a7868]">by {design.creator}</p><p className="mt-3 min-h-10 text-sm font-semibold text-[#74655b]">{design.description}</p><div className="mt-4 flex flex-wrap gap-2"><button type="button" className="rounded-lg bg-[#ff8a70] px-3 py-2 text-sm font-extrabold text-white" onClick={() => handleTryCommunityDesign(design)}>Try out</button><button type="button" className={`rounded-lg px-3 py-2 text-sm font-extrabold ${likedCommunity.includes(design.title) ? 'bg-[#f5ddf0] text-[#8b4775]' : 'bg-[#f7ece5] text-[#75574a]'}`} onClick={() => handleLikeCommunityDesign(design)}>{likedCommunity.includes(design.title) ? '♥' : '♡'} {communityLikes[design.title]}</button><button type="button" className={`grid h-9 w-9 place-items-center rounded-lg text-lg font-extrabold ${savedCommunityTemplates.includes(design.title) ? 'bg-[#f0e4ff] text-[#7658bb]' : 'bg-[#f7ece5] text-[#75574a]'}`} onClick={() => void handleSaveCommunityTemplate(design)} disabled={savedCommunityTemplates.includes(design.title)} aria-label={savedCommunityTemplates.includes(design.title) ? `${design.title} saved as a template` : `Save ${design.title} as a template`}>{savedCommunityTemplates.includes(design.title) ? '★' : '☆'}</button></div></div></article>)}</section></main>
+  }
+
+  if (activeScreen === 'library') {
+    return <ScheduleLibraryPage schedules={savedSchedules} templates={templates} onHome={requestHome} onOpen={handleOpenSaved} onRename={handleRenameDocument} onDelete={handleDeleteDocument} onShare={handleShareDocument} />
+  }
 
   return (
     <main className="h-screen w-screen overflow-auto bg-[#fcfaf6] text-slate-700 lg:overflow-hidden">
@@ -843,15 +1116,15 @@ function App() {
             className="planner-icon-button"
             data-tooltip="Go to home"
             aria-label="Go to home"
-            onClick={() => setActiveScreen('landing')}
+            onClick={requestHome}
           >
             <PlannerIcon name="home" />
           </button>
           <button
             type="button"
             className="planner-icon-button"
-            data-tooltip="Save schedule"
-            aria-label="Save schedule"
+            data-tooltip={isTemplateDraft ? 'Save template' : 'Save schedule'}
+            aria-label={isTemplateDraft ? 'Save template' : 'Save schedule'}
             onClick={handleSaveSnapshot}
           >
             <PlannerIcon name="save" />
@@ -874,7 +1147,7 @@ function App() {
           >
             <img className="h-[17px] w-[17px] object-contain" src={pdfIcon} alt="" aria-hidden="true" />
           </button>
-          <button
+          {!isTemplateDraft ? <button
             type="button"
             className="planner-icon-button"
             data-tooltip="Save to calendar"
@@ -882,7 +1155,7 @@ function App() {
             onClick={handleOpenCalendarModal}
           >
             <img className="h-[17px] w-[17px] object-contain" src={calendarIcon} alt="" aria-hidden="true" />
-          </button>
+          </button> : null}
         </div>
         <div className="planner-builder-panel min-h-[230px] lg:absolute lg:right-3 lg:z-30 lg:h-[29%] lg:min-h-0 lg:w-[calc(31.1%-24px)]">
           <BlockBuilder
@@ -920,6 +1193,10 @@ function App() {
         <img className="trash-can" src={trashCanImage} alt="" />
         <div className="trash-glow" />
       </div>
+
+      {saveNameDialog ? <div className="fixed inset-0 z-[130] grid place-items-center bg-[#3f3028]/35 p-4" role="dialog" aria-modal="true" aria-labelledby="save-name-title"><form className="w-full max-w-sm rounded-[20px] border border-[#f0d4bd] bg-[#fff8ee] p-6 shadow-[0_24px_64px_rgba(76,49,33,.25)]" onSubmit={(event) => { event.preventDefault(); void completeSaveSnapshot(String(new FormData(event.currentTarget).get('name') ?? '')) }}><h2 id="save-name-title" className="text-xl font-extrabold text-[#3f3c3b]">Name your {saveNameDialog.kind}</h2><p className="mt-1 text-sm font-semibold text-[#74655b]">You can rename it later from your library.</p><input autoFocus required name="name" defaultValue={saveNameDialog.defaultName} className="mt-4 w-full rounded-lg border border-[#edd8c7] bg-white px-3 py-2" /><div className="mt-5 flex justify-end gap-2"><button type="button" className="rounded-lg bg-[#f7e5da] px-3 py-2 text-sm font-bold" onClick={() => setSaveNameDialog(null)}>Cancel</button><button className="rounded-lg bg-[#ff8a70] px-3 py-2 text-sm font-extrabold text-white">Save {saveNameDialog.kind}</button></div></form></div> : null}
+
+      {leaveConfirmOpen ? <div className="fixed inset-0 z-[130] grid place-items-center bg-[#3f3028]/35 p-4" role="dialog" aria-modal="true" aria-labelledby="leave-title"><section className="w-full max-w-sm rounded-[20px] border border-[#f0d4bd] bg-[#fff8ee] p-6 shadow-[0_24px_64px_rgba(76,49,33,.25)]"><h2 id="leave-title" className="text-xl font-extrabold text-[#3f3c3b]">You have unsaved changes</h2><p className="mt-2 text-sm font-semibold text-[#74655b]">Save your schedule before going home?</p><div className="mt-5 flex flex-wrap justify-end gap-2"><button type="button" className="rounded-lg bg-[#f7e5da] px-3 py-2 text-sm font-bold" onClick={() => setLeaveConfirmOpen(false)}>Cancel</button><button type="button" className="rounded-lg bg-[#f7e5da] px-3 py-2 text-sm font-bold" onClick={leavePlanner}>Discard</button><button type="button" className="rounded-lg bg-[#ff8a70] px-3 py-2 text-sm font-extrabold text-white" onClick={() => { setLeaveConfirmOpen(false); handleSaveSnapshot() }}>Save</button></div></section></div> : null}
 
       {isSettingsOpen ? (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#3f3028]/25 px-4">
@@ -1001,6 +1278,8 @@ function App() {
           </section>
         </div>
       ) : null}
+      {isSignInOpen ? <SignInDialog onClose={() => setIsSignInOpen(false)} /> : null}
+      {authNotice ? <div className="fixed bottom-4 left-1/2 z-[190] -translate-x-1/2 rounded-xl bg-[#4b403a] px-4 py-3 text-sm font-bold text-white shadow-xl"><span>{authNotice}</span><button className="ml-3 text-lg" onClick={() => setAuthNotice('')} aria-label="Dismiss notice">×</button></div> : null}
     </main>
   )
 }

@@ -87,6 +87,7 @@ export type MatterWorldControls = {
   moveDrag: (id: string, clientX: number, clientY: number) => void
   releaseToPhysics: (id: string, clientX: number, clientY: number) => void
   removeBlock: (id: string) => void
+  clearBlocks: () => void
 }
 
 export const useMatterWorld = (
@@ -434,6 +435,15 @@ export const useMatterWorld = (
     setBlocks((current) => current.filter((block) => block.id !== id))
   }, [])
 
+  const clearBlocks = useCallback(() => {
+    const engine = engineRef.current
+    if (engine) bodiesRef.current.forEach((body) => Matter.Composite.remove(engine.world, body))
+    draggingIdsRef.current.clear()
+    bodiesRef.current.clear()
+    metadataRef.current.clear()
+    setBlocks([])
+  }, [])
+
   return useMemo(
     () => ({
       blocks,
@@ -444,6 +454,7 @@ export const useMatterWorld = (
       moveDrag,
       releaseToPhysics,
       removeBlock,
+      clearBlocks,
     }),
     [
       blocks,
@@ -451,6 +462,7 @@ export const useMatterWorld = (
       moveDrag,
       releaseToPhysics,
       removeBlock,
+      clearBlocks,
       spawnBlock,
       spawnBlockAtClientPoint,
       startDrag,

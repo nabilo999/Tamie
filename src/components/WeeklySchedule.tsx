@@ -4,6 +4,7 @@ import {
   RefObject,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -126,7 +127,7 @@ const getScheduleSnap = (
 
   const rawOffsetMinutes = ((snapY - rect.top) / rect.height) * totalMinutes
   const maxOffset = Math.max(0, totalMinutes - durationMinutes)
-  const startOffsetMinutes = Math.min(snapScheduleStartOffset(rawOffsetMinutes, durationMinutes), maxOffset)
+  const startOffsetMinutes = Math.min(snapScheduleStartOffset(rawOffsetMinutes, durationMinutes, totalMinutes), maxOffset)
   const hourIndex = Math.floor(startOffsetMinutes / 60)
   const startMinute = startHour * 60 + startOffsetMinutes
   const durationHeight = (durationMinutes / totalMinutes) * rect.height
@@ -285,6 +286,48 @@ const getEventDensityClass = (event: ScheduledEvent) => {
   return ''
 }
 
+const MAX_WORDS_TO_FIT = 5
+
+function ScheduledEventLabel({ name, showTime }: { name: string; showTime: boolean }) {
+  const labelRef = useRef<HTMLSpanElement | null>(null)
+  const wordCount = name.trim().split(/\s+/).filter(Boolean).length
+  const shouldFit = wordCount <= MAX_WORDS_TO_FIT
+
+  useLayoutEffect(() => {
+    if (!shouldFit || !labelRef.current) return
+
+    const label = labelRef.current
+    const block = label.parentElement
+    if (!block) return
+
+    const fitText = () => {
+      const availableHeight = Math.max(8, block.clientHeight - (showTime ? 15 : 4))
+      let fontSize = 14
+      label.style.fontSize = `${fontSize}px`
+
+      while (fontSize > 7 && label.scrollHeight > availableHeight) {
+        fontSize -= 0.5
+        label.style.fontSize = `${fontSize}px`
+      }
+    }
+
+    fitText()
+    const observer = new ResizeObserver(fitText)
+    observer.observe(block)
+    return () => observer.disconnect()
+  }, [name, shouldFit, showTime])
+
+  return (
+    <span
+      ref={labelRef}
+      className={`scheduled-event-label max-w-full ${shouldFit ? 'scheduled-event-label--fit' : 'truncate'}`}
+      title={shouldFit ? undefined : name}
+    >
+      {name}
+    </span>
+  )
+}
+
 export function WeeklySchedule({
   events,
   config,
@@ -304,6 +347,7 @@ export function WeeklySchedule({
   const startHour = config?.startHour ?? START_HOUR
   const endHour = config?.endHour ?? startHour + HOUR_COUNT
   const hourCount = endHour - startHour
+  const isVerticallyScrollable = hourCount > 16
   const totalMinutes = hourCount * 60
   const hourSlots = Array.from({ length: hourCount + 1 }, (_, index) => startHour + index)
   const snapSlotCount = totalMinutes / 15
@@ -634,10 +678,13 @@ export function WeeklySchedule({
     const isExpandedSurface = surface === 'expanded'
     const horizontalPadding = isExpandedSurface ? 68 : 48
     const itineraryGridWidth = 48 + dayLabels.length * itineraryLaneWidth + horizontalPadding
-    const gridStyle = isScrollableItinerary
+    const gridStyle = isScrollableItinerary || isVerticallyScrollable
       ? {
+          ...(isScrollableItinerary ? {
           gridTemplateColumns: `48px ${dayLabels.length * itineraryLaneWidth}px`,
           width: `${itineraryGridWidth}px`,
+          } : {}),
+          ...(isVerticallyScrollable ? { minHeight: `${hourCount * (isExpandedSurface ? 52 : 42) + (isExpandedSurface ? 86 : 54)}px` } : {}),
         }
       : undefined
 
@@ -645,7 +692,7 @@ export function WeeklySchedule({
       <div className="relative h-full min-h-0">
       <section
         ref={isExpandedSurface ? undefined : scheduleExportRef}
-        className={`weekly-schedule-surface relative h-full min-h-0 ${isScrollableItinerary ? 'itinerary-schedule-scroll overflow-x-auto overflow-y-hidden' : 'overflow-hidden'} rounded-xl border border-[#ece4da] bg-[#fffdf9]/95 shadow-[0_8px_28px_rgba(51,65,85,0.08)] backdrop-blur ${
+        className={`weekly-schedule-surface relative h-full min-h-0 ${(isScrollableItinerary || isVerticallyScrollable) ? 'schedule-scroll overflow-auto' : 'overflow-hidden'} rounded-xl border border-[#ece4da] bg-[#fffdf9]/95 shadow-[0_8px_28px_rgba(51,65,85,0.08)] backdrop-blur ${
           isExpandedSurface ? 'weekly-schedule-surface--expanded' : ''
         } ${isItinerary ? 'weekly-schedule-surface--itinerary' : ''}`}
         data-testid={isExpandedSurface ? 'expanded-weekly-schedule' : 'weekly-schedule'}
@@ -754,7 +801,7 @@ export function WeeklySchedule({
                     data-testid="scheduled-event"
                     onPointerDown={(pointerEvent) => handleEventPointerDown(event, pointerEvent)}
                   >
-                    <span className="scheduled-event-label max-w-full truncate">{event.activityName}</span>
+                    <ScheduledEventLabel name={event.activityName} showTime={settings.showTimeOnBlock} />
                     {settings.showTimeOnBlock ? (
                       <span className="scheduled-event-time mt-0.5 max-w-full truncate text-[10px] font-bold opacity-90">
                         {timeLabel}

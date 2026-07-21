@@ -11,7 +11,7 @@ import topPartArm from '../assets/landing/top_part_arm.png'
 type LandingPageProps = {
   onAction: (action: string) => void
   alienUnlocked: boolean
-  onAlienUnlock: () => void
+  onAlienUnlock: () => boolean
 }
 
 type ConveyorBlock = {
@@ -88,7 +88,7 @@ export const LANDING_CONVEYOR_BLOCKS: ConveyorBlock[] = [
 const CONVEYOR_SLOTS = 4
 
 // Per-block probability. Change to 0.05 for the intended 5% chance.
-export const LANDING_ALIEN_UNLOCK_CHANCE = 1
+export const LANDING_ALIEN_UNLOCK_CHANCE = 0.05
 
 const shuffle = <T,>(items: T[]) => {
   const shuffled = [...items]
@@ -196,7 +196,7 @@ export function LandingPage({ onAction, alienUnlocked, onAlienUnlock }: LandingP
   const [conveyorLanes, setConveyorLanes] = useState(() => createConveyorLanes(alienUnlocked))
 
   const unlockAlien = () => {
-    onAlienUnlock()
+    if (!onAlienUnlock()) return
     setConveyorLanes((lanes) => lanes.map((lane) => lane.filter((item) => !('isAlien' in item))))
     setAlienUnlockNotice(true)
   }

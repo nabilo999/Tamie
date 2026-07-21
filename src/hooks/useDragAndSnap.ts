@@ -79,7 +79,7 @@ const getScheduleSnap = (
   }
 
   const rawOffsetMinutes = ((snapY - rect.top) / rect.height) * totalMinutes
-  const startOffsetMinutes = Math.min(snapScheduleStartOffset(rawOffsetMinutes, durationMinutes), Math.max(0, totalMinutes - durationMinutes))
+  const startOffsetMinutes = Math.min(snapScheduleStartOffset(rawOffsetMinutes, durationMinutes, totalMinutes), Math.max(0, totalMinutes - durationMinutes))
   const hourIndex = Math.floor(startOffsetMinutes / 60)
   const startMinute = startHour * 60 + startOffsetMinutes
   const durationHeight = (durationMinutes / totalMinutes) * rect.height

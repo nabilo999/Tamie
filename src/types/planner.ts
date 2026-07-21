@@ -112,15 +112,15 @@ export const formatHour = (hour: number) => {
   return `${hour12} ${suffix}`
 }
 
-export const getMaxScheduleStartOffset = (durationMinutes: number) =>
+export const getMaxScheduleStartOffset = (durationMinutes: number, totalMinutes = TOTAL_SCHEDULE_MINUTES) =>
   Math.max(
     0,
-    Math.floor((TOTAL_SCHEDULE_MINUTES - durationMinutes) / SNAP_INTERVAL_MINUTES) *
+    Math.floor((totalMinutes - durationMinutes) / SNAP_INTERVAL_MINUTES) *
       SNAP_INTERVAL_MINUTES,
   )
 
-export const snapScheduleStartOffset = (offsetMinutes: number, durationMinutes: number) => {
-  const maxStartOffset = getMaxScheduleStartOffset(durationMinutes)
+export const snapScheduleStartOffset = (offsetMinutes: number, durationMinutes: number, totalMinutes = TOTAL_SCHEDULE_MINUTES) => {
+  const maxStartOffset = getMaxScheduleStartOffset(durationMinutes, totalMinutes)
   const clampedOffset = Math.min(Math.max(offsetMinutes, 0), maxStartOffset)
 
   return Math.round(clampedOffset / SNAP_INTERVAL_MINUTES) * SNAP_INTERVAL_MINUTES

@@ -10,6 +10,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.95.3",
     "@types/matter-js": "^0.20.2",
     "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1",

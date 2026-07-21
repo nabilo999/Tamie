@@ -838,6 +838,18 @@ input {
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
 }
 
+.scheduled-event-label {
+  min-width: 0;
+}
+
+/* Names of up to five words scale down before we ever clip them. Longer names
+   remain deliberately concise in the schedule and expose their full text on hover. */
+.scheduled-event-label--fit {
+  display: block;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+
 .scheduled-event-drag-preview {
   position: fixed;
   overflow: hidden;
@@ -901,22 +913,24 @@ input {
   padding: 22px 34px 28px 28px !important;
 }
 
-.itinerary-schedule-scroll {
+.schedule-scroll {
   scrollbar-color: #94a3b8 #f1f5f9;
   scrollbar-width: thin;
+  overscroll-behavior: contain;
 }
 
-.itinerary-schedule-scroll::-webkit-scrollbar {
+.schedule-scroll::-webkit-scrollbar {
+  width: 10px;
   height: 10px;
 }
 
-.itinerary-schedule-scroll::-webkit-scrollbar-track {
+.schedule-scroll::-webkit-scrollbar-track {
   margin: 0 14px;
   border-radius: 999px;
   background: #f1f5f9;
 }
 
-.itinerary-schedule-scroll::-webkit-scrollbar-thumb {
+.schedule-scroll::-webkit-scrollbar-thumb {
   border: 3px solid #f1f5f9;
   border-radius: 999px;
   background: linear-gradient(90deg, #a5b4c7, #7c8ca3);
