@@ -15,6 +15,10 @@ dist-ssr
 .env.*
 !.env.example
 
+# Private product planning and development notes
+FEATURE_LIST.md
+APP_README.md
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
