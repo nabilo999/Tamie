@@ -82,6 +82,15 @@ Shells are Tamie’s collectible block dispensers: visual styles that send new a
 | Calendar integrations | Google Calendar API and Microsoft Graph (Outlook) |
 | PDF export | html2canvas and jsPDF |
 
+## Built with Codex & GPT-5.6
+
+Tamie was built with **Codex and GPT-5.6** as hands-on development collaborators throughout the project. They supported the work from early planning through implementation and refinement:
+
+- **Planning:** shaping the product flow, feature set, and the playful factory-to-schedule interaction.
+- **Coding:** helping implement the React and TypeScript application, interactive planning workspace, scheduling logic, calendar integrations, authentication, and persistence.
+- **Polish:** iterating on UI details, responsive behaviour, motion, and the overall Tamie experience.
+- **Testing:** reviewing changes, checking edge cases, running linting and build checks, and helping resolve issues along the way.
+
 ## Run Tamie locally
 
 ### Prerequisites
