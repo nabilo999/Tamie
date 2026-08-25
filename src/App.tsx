@@ -551,7 +551,7 @@ function App() {
       setIsCloudLoading(true)
       setHasHydratedCloud(false)
       try {
-        const profiles = await supabase.select<ProfileRow>('profiles', session.access_token, `id=eq.${session.user.id}`)
+        const profiles = await supabase.select<ProfileRow>('profiles', session.access_token, 'select=*')
         let currentProfile = profiles[0]
         if (!currentProfile) {
           const googleName = session.user.user_metadata?.full_name ?? session.user.user_metadata?.name ?? session.user.email ?? 'Tamie planner'
@@ -565,7 +565,7 @@ function App() {
           }, 'id')
           currentProfile = created[0]
         }
-        const preferenceRows = await supabase.select<UserPreferenceRow>('user_preferences', session.access_token, `user_id=eq.${session.user.id}`)
+        const preferenceRows = await supabase.select<UserPreferenceRow>('user_preferences', session.access_token, 'select=*')
         let currentPreferences = preferenceRows[0]
         if (!currentPreferences) {
           const createdPreferences = await supabase.upsert<UserPreferenceRow>('user_preferences', session.access_token, {
@@ -584,8 +584,8 @@ function App() {
           { user_id: session.user.id, shell_key: 'conveyor', source: 'system' },
           { user_id: session.user.id, shell_key: 'conveyor-belt', source: 'system' },
         ], 'user_id,shell_key')
-        const unlocks = await supabase.select<UserShellRow>('user_shells', session.access_token, `select=shell_key&user_id=eq.${session.user.id}`)
-        const plans = await supabase.select<PlanRow>('plans', session.access_token, `select=*&owner_id=eq.${session.user.id}&deleted_at=is.null&archived_at=is.null&order=updated_at.desc`)
+        const unlocks = await supabase.select<UserShellRow>('user_shells', session.access_token, 'select=shell_key')
+        const plans = await supabase.select<PlanRow>('plans', session.access_token, 'select=*&deleted_at=is.null&archived_at=is.null&order=updated_at.desc')
         const planIds = plans.map((plan) => plan.id)
         const planFilter = planIds.length ? `plan_id=in.(${planIds.join(',')})` : 'plan_id=in.()'
         const [days, items] = planIds.length
@@ -1006,7 +1006,7 @@ function App() {
       events: structuredClone(scheduledEvents),
     }
     try {
-      const saved = await supabase.upsert<PlanRow>('plans', session!.access_token, {
+      const saved = await supabase.insert<PlanRow>('plans', session!.access_token, {
         id: snapshot.id,
         owner_id: session!.user.id,
         kind: planKindForSnapshot(isTemplate, snapshot.config),
@@ -1019,7 +1019,7 @@ function App() {
         allow_overlap: settings.allowOverlap,
         show_time_on_block: settings.showTimeOnBlock,
         metadata: { plannerTitle: snapshot.config.title },
-      }, 'id')
+      })
       const plan = saved[0]
       await supabase.upsert<PlanDayRow>('plan_days', session!.access_token, buildPlanDaysPayload(plan.id, snapshot.config), 'plan_id,day_index')
       await supabase.upsert<PlanItemRow>('plan_items', session!.access_token, buildPlanItemsPayload(plan.id, snapshot.events), 'plan_id,client_key')
@@ -1110,7 +1110,7 @@ function App() {
     try {
       const events = getCommunityEvents(design)
       const planId = crypto.randomUUID()
-      const created = await supabase.upsert<PlanRow>('plans', session!.access_token, {
+      const created = await supabase.insert<PlanRow>('plans', session!.access_token, {
         id: planId,
         owner_id: session!.user.id,
         kind: 'template',
@@ -1123,7 +1123,7 @@ function App() {
         allow_overlap: settings.allowOverlap,
         show_time_on_block: settings.showTimeOnBlock,
         metadata: { plannerTitle: weeklyConfig.title, sourceCommunityDesign: design.title },
-      }, 'id')
+      })
       const plan = created[0]
       await supabase.upsert<PlanDayRow>('plan_days', session!.access_token, buildPlanDaysPayload(plan.id, weeklyConfig), 'plan_id,day_index')
       await supabase.upsert<PlanItemRow>('plan_items', session!.access_token, buildPlanItemsPayload(plan.id, events), 'plan_id,client_key')

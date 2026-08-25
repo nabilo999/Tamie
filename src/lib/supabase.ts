@@ -198,6 +198,10 @@ export const supabase = {
   },
   select: <T>(table: string, accessToken: string, query = '') =>
     request<T[]>(`/rest/v1/${table}?${query}`, { headers: { Accept: 'application/json' } }, accessToken),
+  insert: <T>(table: string, accessToken: string, body: unknown) =>
+    request<T[]>(`/rest/v1/${table}`, {
+      method: 'POST', body: JSON.stringify(body), headers: { Prefer: 'return=representation' },
+    }, accessToken),
   upsert: <T>(table: string, accessToken: string, body: unknown, onConflict?: string) =>
     request<T[]>(`/rest/v1/${table}${onConflict ? `?on_conflict=${onConflict}` : ''}`, {
       method: 'POST', body: JSON.stringify(body), headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
