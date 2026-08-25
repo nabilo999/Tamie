@@ -16,7 +16,7 @@ export type ProfileRow = {
   display_name: string
   bio: string
   preferences: Record<string, unknown>
-  selected_shell: 'cannon' | 'conveyor' | 'alien'
+  selected_shell: 'cannon' | 'conveyor' | 'conveyor-belt' | 'alien'
 }
 
 export type PlannerDocumentRow = {
@@ -37,7 +37,14 @@ const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
 
 export const isSupabaseConfigured = Boolean(url && publishableKey)
 
-const request = async <T>(path: string, init: RequestInit = {}, accessToken?: string) => {
+const readPayload = async (response: Response) => {
+  if (response.status === 204) return null
+  const text = await response.text()
+  if (!text) return null
+  try { return JSON.parse(text) } catch { return { message: text } }
+}
+
+const request = async <T>(path: string, init: RequestInit = {}, accessToken?: string, retried = false): Promise<T> => {
   if (!url || !publishableKey) throw new Error('Supabase is not configured yet.')
 
   const response = await fetch(`${url}${path}`, {
@@ -49,7 +56,16 @@ const request = async <T>(path: string, init: RequestInit = {}, accessToken?: st
       ...(init.headers ?? {}),
     },
   })
-  const payload = response.status === 204 ? null : await response.json()
+  const payload = await readPayload(response)
+  // A page can stay open longer than a Supabase access token. Refresh and retry the
+  // original request once so a valid saved schedule does not become uneditable.
+  if (response.status === 401 && accessToken && !retried && !path.startsWith('/auth/v1/token')) {
+    const stored = supabase.getStoredSession()
+    if (stored?.refresh_token) {
+      const refreshed = await supabase.refreshSession(stored)
+      return request<T>(path, init, refreshed.access_token, true)
+    }
+  }
   if (!response.ok) throw new Error(payload?.msg ?? payload?.message ?? 'Supabase request failed.')
   return payload as T
 }
@@ -117,6 +133,8 @@ export const supabase = {
     request<T[]>(`/rest/v1/${table}?${filter}`, {
       method: 'PATCH', body: JSON.stringify(body), headers: { Prefer: 'return=representation' },
     }, accessToken),
-  remove: (table: string, accessToken: string, filter: string) =>
-    request(`/rest/v1/${table}?${filter}`, { method: 'DELETE' }, accessToken),
+  remove: <T>(table: string, accessToken: string, filter: string) =>
+    request<T[]>(`/rest/v1/${table}?${filter}`, {
+      method: 'DELETE', headers: { Prefer: 'return=representation' },
+    }, accessToken),
 }

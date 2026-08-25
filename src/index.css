@@ -1114,6 +1114,209 @@ input {
   color: #fff;
 }
 
+/*
+ * The planner is a spatial desktop canvas. Until its dedicated mobile
+ * experience is ready, phones use the same canvas in landscape instead of a
+ * narrow, incomplete stacked version. Browsers cannot reliably rotate a
+ * normal tab on a visitor's behalf, so portrait phones receive a blocking
+ * rotation prompt and automatically enter the planner after rotating.
+ */
+.mobile-orientation-gate {
+  display: none;
+}
+
+@media (max-width: 767px) and (orientation: portrait) {
+  .planner-workspace > :not(.mobile-orientation-gate) {
+    visibility: hidden;
+  }
+
+  .mobile-orientation-gate {
+    position: fixed;
+    inset: 0;
+    z-index: 300;
+    display: grid;
+    place-content: center;
+    gap: 14px;
+    padding: 32px;
+    overflow: hidden;
+    background:
+      radial-gradient(circle at 50% 34%, rgba(255, 255, 255, 0.9), transparent 38%),
+      linear-gradient(145deg, #fff7ed 0%, #fff0e4 52%, #fff6ee 100%);
+    color: #4a3e38;
+    text-align: center;
+  }
+
+  .mobile-orientation-gate h1 {
+    margin: 0;
+    font-size: 1.5rem;
+    font-weight: 800;
+  }
+
+  .mobile-orientation-gate p {
+    max-width: 290px;
+    margin: 0 auto;
+    color: #74655b;
+    font-size: 0.9rem;
+    font-weight: 600;
+    line-height: 1.5;
+  }
+
+  .mobile-orientation-gate__phone {
+    width: 72px;
+    height: 112px;
+    margin: 0 auto 8px;
+    border: 5px solid #ff8a70;
+    border-radius: 15px;
+    box-shadow: 0 8px 0 rgba(210, 98, 80, 0.2);
+    transform: rotate(90deg);
+  }
+
+  .mobile-orientation-gate__phone::after {
+    display: block;
+    width: 22px;
+    height: 3px;
+    margin: 7px auto 0;
+    border-radius: 99px;
+    background: #ff8a70;
+    content: '';
+  }
+}
+
+@media (max-width: 1023px) and (orientation: landscape) {
+  .planner-workspace {
+    overflow: hidden;
+  }
+
+  .planner-canvas {
+    position: relative;
+    display: block;
+    height: 100%;
+    min-height: 0;
+    padding: 0;
+  }
+
+  .planner-schedule-panel {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 20;
+    width: 64%;
+    height: 59%;
+    min-height: 0;
+  }
+
+  .planner-toolbar {
+    position: absolute;
+    top: var(--planner-toolbar-top);
+    right: var(--planner-toolbar-right);
+    z-index: 40;
+    width: calc(36% - 24px);
+  }
+
+  .planner-builder-panel {
+    position: absolute;
+    top: 48px;
+    right: 12px;
+    z-index: 30;
+    width: calc(36% - 24px);
+    height: min(180px, calc(59% - 50px));
+    min-height: 0;
+  }
+
+  .planner-factory-panel {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    z-index: 10;
+    width: 100%;
+    height: 41%;
+    min-height: 0;
+  }
+
+  .planner-factory-panel--dragging {
+    z-index: 40;
+  }
+
+  .planner-factory-panel [data-testid='factory-area'] {
+    min-height: 0;
+  }
+
+  .planner-builder-panel > section {
+    border-radius: 14px;
+    padding: 9px 10px;
+  }
+
+  .planner-builder-panel h2 {
+    font-size: 0.8rem;
+  }
+
+  .planner-builder-panel label,
+  .planner-builder-panel > section > form > div {
+    grid-template-columns: 47px minmax(0, 1fr);
+    gap: 6px;
+    font-size: 10px;
+  }
+
+  .planner-builder-panel .h-8 {
+    height: 1.75rem;
+  }
+
+  .planner-builder-panel .h-6,
+  .planner-builder-panel .w-6 {
+    width: 1rem;
+    height: 1rem;
+  }
+
+  .planner-builder-panel .create-block-button {
+    height: 1.75rem;
+    padding-right: 8px;
+    padding-left: 8px;
+    font-size: 10px;
+  }
+
+  .planner-toolbar {
+    gap: 4px;
+  }
+
+  .planner-toolbar .planner-icon-button {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+  }
+
+  .planner-toolbar .planner-icon-button svg,
+  .planner-toolbar .planner-icon-button img {
+    transform: scale(0.8);
+  }
+
+  .weekly-schedule-surface > div {
+    padding: 8px 10px 12px !important;
+    grid-template-columns: 42px minmax(0, 1fr) !important;
+    grid-template-rows: 28px minmax(0, 1fr) !important;
+  }
+
+  .schedule-day-label {
+    font-size: 9px !important;
+    letter-spacing: 0 !important;
+  }
+
+  .schedule-hour-label {
+    right: 6px !important;
+    font-size: 9px !important;
+  }
+
+  .scheduled-event:not(.scheduled-event--quarter):not(.scheduled-event--half):not(.scheduled-event--three-quarter) {
+    border-radius: 7px !important;
+    padding-right: 3px !important;
+    padding-left: 3px !important;
+    font-size: 10px !important;
+  }
+
+  .schedule-expand-button {
+    --schedule-expand-size: 20px;
+  }
+}
+
 @media (min-width: 1024px) {
   .planner-toolbar {
     top: var(--planner-toolbar-top);
@@ -1243,6 +1446,80 @@ input {
   white-space: nowrap;
   box-shadow: 0 2px 4px rgba(86, 58, 39, 0.14);
   transform: translateX(-50%);
+}
+
+.conveyor-belt-dispenser {
+  /*
+   * Conveyor belt tuning controls.
+   * Position offsets move the whole shell in the factory; matching offsets are also
+   * applied to the Matter.js collision and release point. Percentage values are
+   * relative to the shell's responsive layout box; dimension values use pixels.
+   */
+  --conveyor-belt-shell-offset-x: 180px;
+  --conveyor-belt-shell-offset-y: 30px;
+  --conveyor-belt-video-left: 0%;
+  --conveyor-belt-video-top: 0%;
+  --conveyor-belt-video-width: 80%;
+  --conveyor-belt-video-height: 120%;
+  --conveyor-belt-video-object-fit: fill;
+  /* Zero means the collider is exactly the visible video border; use these only to shrink it. */
+  --conveyor-belt-collision-inset-left: 0px;
+  --conveyor-belt-collision-inset-right: 0px;
+  --conveyor-belt-collision-inset-top: 0px;
+  --conveyor-belt-collision-inset-bottom: 0px;
+  /* The block starts offscreen right and is carried toward the left. */
+  --conveyor-belt-block-width: 128px;
+  --conveyor-belt-block-height: 40px;
+  --conveyor-belt-block-start-x: 124%;
+  --conveyor-belt-block-start-y: -25%;
+  --conveyor-belt-block-end-x: 42%;
+  --conveyor-belt-block-end-y: -25%;
+  /* Lower duration = a faster block. Playback rate controls the source video. */
+  --conveyor-belt-block-duration: 2.8s;
+  --conveyor-belt-video-playback-rate: 1;
+  z-index: 1;
+  overflow: visible;
+  pointer-events: none;
+  transform: translate(var(--conveyor-belt-shell-offset-x), var(--conveyor-belt-shell-offset-y));
+}
+
+.conveyor-belt-dispenser-video {
+  position: absolute;
+  left: var(--conveyor-belt-video-left);
+  top: var(--conveyor-belt-video-top);
+  width: var(--conveyor-belt-video-width);
+  height: var(--conveyor-belt-video-height);
+  object-fit: var(--conveyor-belt-video-object-fit);
+  pointer-events: none;
+}
+
+.conveyor-belt-dispenser-block {
+  position: absolute;
+  z-index: 2;
+  left: var(--conveyor-belt-block-start-x);
+  top: var(--conveyor-belt-block-start-y);
+  width: var(--conveyor-belt-block-width);
+  height: var(--conveyor-belt-block-height);
+  overflow: hidden;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: var(--conveyor-belt-block-height);
+  padding: 0 12px;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  box-shadow: 0 2px 4px rgba(86, 58, 39, 0.14);
+  transform: translate(-50%, -50%);
+  transition:
+    left var(--conveyor-belt-block-duration) linear,
+    top var(--conveyor-belt-block-duration) linear;
+  will-change: left, top;
+}
+
+.conveyor-belt-dispenser-block-moving {
+  left: var(--conveyor-belt-block-end-x);
+  top: var(--conveyor-belt-block-end-y);
 }
 
 .alien-dispenser {

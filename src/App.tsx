@@ -8,6 +8,7 @@ import trashCanImage from './assets/trashcan.png'
 import trashCanLidImage from './assets/trashcan_lid.png'
 import alienShipImage from './assets/alien_ship.png'
 import conveyorShellImage from './assets/conveyor_arm_shell.png'
+import conveyorBeltShellImage from './assets/shell_conveyor_belt.png'
 import { BlockBuilder } from './components/BlockBuilder'
 import { FactoryArea } from './components/FactoryArea'
 import { ALIEN_DISPENSER_RUN_DURATION_MS } from './components/AlienDispenser'
@@ -70,6 +71,17 @@ const createWeeklyConfig = (startHour: number, endHour: number): PlannerViewConf
   startHour,
   endHour,
 })
+
+const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+
+const toSavedSchedule = (document: PlannerDocumentRow): SavedSchedule | null => {
+  const config = document.planner_config
+  if (!isRecord(config) || (config.mode !== 'weekly' && config.mode !== 'itinerary') || !Array.isArray(config.dayLabels) || !config.dayLabels.length || !config.dayLabels.every((label) => typeof label === 'string') || !Number.isInteger(config.startHour) || !Number.isInteger(config.endHour) || config.startHour < 0 || config.endHour > 24 || config.endHour <= config.startHour || typeof config.title !== 'string' || !Array.isArray(document.events)) return null
+  const events = document.events
+  const totalMinutes = (config.endHour - config.startHour) * 60
+  if (!events.every((event) => isRecord(event) && typeof event.id === 'string' && typeof event.activityName === 'string' && typeof event.color === 'string' && typeof event.durationLabel === 'string' && Number.isFinite(event.durationMinutes) && event.durationMinutes > 0 && event.durationMinutes <= totalMinutes && Number.isInteger(event.dayIndex) && event.dayIndex >= 0 && event.dayIndex < config.dayLabels.length && Number.isInteger(event.hourIndex) && Number.isFinite(event.startMinute) && event.startMinute >= config.startHour * 60 && event.startMinute + event.durationMinutes <= config.endHour * 60)) return null
+  return { id: document.id, name: document.name, savedAt: document.updated_at, config: config as PlannerViewConfig, events: events as ScheduledEvent[] }
+}
 
 const communityDesigns = [
   { title: 'The calm morning', creator: 'Maya Chen', description: 'A gentle routine for starting slow and staying focused.', colors: ['#f6ba72', '#d98f7f', '#f9e2c0'], likes: 268, events: [{ activityName: 'Morning routine', color: '#f6ba72', durationMinutes: 60, durationLabel: '1h', dayIndex: 0, hourIndex: 0, startMinute: 480 }, { activityName: 'Breakfast', color: '#d98f7f', durationMinutes: 30, durationLabel: '30m', dayIndex: 0, hourIndex: 1, startMinute: 570 }] },
@@ -509,13 +521,10 @@ function App() {
           if (preferences.settings) setSettings(preferences.settings)
           setDispenserType(currentProfile.selected_shell === 'cannon' ? 'conveyor' : currentProfile.selected_shell)
         }
-        const toSchedule = (document: PlannerDocumentRow): SavedSchedule => ({
-          id: document.id, name: document.name, savedAt: document.updated_at,
-          config: document.planner_config as PlannerViewConfig,
-          events: document.events as ScheduledEvent[],
-        })
-        setSavedSchedules(documents.filter((document) => document.kind === 'schedule').map(toSchedule))
-        setTemplates(documents.filter((document) => document.kind === 'template').map(toSchedule))
+        const validDocuments = documents.map(toSavedSchedule)
+        if (validDocuments.some((document) => !document)) setAuthNotice('One or more saved documents are invalid and cannot be opened.')
+        setSavedSchedules(documents.flatMap((document, index) => document.kind === 'schedule' && validDocuments[index] ? [validDocuments[index]] : []))
+        setTemplates(documents.flatMap((document, index) => document.kind === 'template' && validDocuments[index] ? [validDocuments[index]] : []))
         setAlienUnlocked(unlocks.some((unlock) => unlock.unlock_key === 'alien-saucer'))
       } catch (error) {
         if (active) setAuthNotice(error instanceof Error ? error.message : 'Unable to load your saved Tamie data.')
@@ -585,6 +594,11 @@ function App() {
         '--alien-run-duration',
         ALIEN_DISPENSER_RUN_DURATION_MS,
       )
+      const conveyorBeltDurationMs = getCssDurationMs(
+        factoryRef.current?.querySelector('.conveyor-belt-dispenser') ?? null,
+        '--conveyor-belt-block-duration',
+        2800,
+      )
 
       const scheduleRect = scheduleGridRef.current?.getBoundingClientRect()
       const preferredWidth =
@@ -594,13 +608,19 @@ function App() {
 
       const dispenserRunDurationMs = dispenserType === 'conveyor'
         ? conveyorDurationMs
+        : dispenserType === 'conveyor-belt'
+          ? conveyorBeltDurationMs
         : dispenserType === 'alien'
           ? alienDurationMs
           : 760
 
       const spawnTimer = window.setTimeout(() => {
         physics.spawnBlock(draft, preferredWidth)
-      }, dispenserType === 'conveyor' ? Math.round(conveyorDurationMs * CONVEYOR_RELEASE_PROGRESS) : dispenserType === 'alien' ? dispenserRunDurationMs : 500)
+      }, dispenserType === 'conveyor'
+        ? Math.round(conveyorDurationMs * CONVEYOR_RELEASE_PROGRESS)
+        : dispenserType === 'conveyor-belt' || dispenserType === 'alien'
+          ? dispenserRunDurationMs
+          : 500)
 
       const settleTimer = window.setTimeout(() => {
         setMachineActive(false)
@@ -901,12 +921,14 @@ function App() {
   }, [plannerConfig, saveNameDialog, scheduledEvents, session])
 
   const handleOpenSaved = useCallback((saved: SavedSchedule) => {
+    if (!saved.config || !saved.events || !Array.isArray(saved.config.dayLabels)) return 'This saved document is incomplete and cannot be opened.'
     setPlannerConfig(saved.config)
     setScheduledEvents(structuredClone(saved.events))
     physics.clearBlocks()
     setIsTemplateDraft(false)
     setIsDirty(false)
     setActiveScreen('planner')
+    return undefined
   }, [physics])
 
   const handleStartBlankTemplate = useCallback(() => {
@@ -925,15 +947,17 @@ function App() {
     const name = rawName.trim()
     if (!name) throw new Error('Give this item a name.')
     try {
-      await supabase.update('planner_documents', session!.access_token, `id=eq.${item.id}`, { name })
-      ;(kind === 'template' ? setTemplates : setSavedSchedules)((items) => items.map((entry) => entry.id === item.id ? { ...entry, name } : entry))
+      const updated = await supabase.update<PlannerDocumentRow>('planner_documents', session!.access_token, `id=eq.${item.id}`, { name })
+      if (updated.length !== 1) throw new Error('This item was not changed. Refresh the library and sign in again if needed.')
+      ;(kind === 'template' ? setTemplates : setSavedSchedules)((items) => items.map((entry) => entry.id === item.id ? { ...entry, name: updated[0].name, savedAt: updated[0].updated_at } : entry))
     } catch (error) { throw new Error(error instanceof Error ? error.message : 'Unable to rename this item.') }
   }, [requireAccount, session])
 
   const handleDeleteDocument = useCallback(async (item: SavedSchedule, kind: 'schedule' | 'template') => {
     if (!requireAccount()) return
     try {
-      await supabase.remove('planner_documents', session!.access_token, `id=eq.${item.id}`)
+      const deleted = await supabase.remove<PlannerDocumentRow>('planner_documents', session!.access_token, `id=eq.${item.id}`)
+      if (deleted.length !== 1) throw new Error('This item was not deleted. Refresh the library and sign in again if needed.')
       ;(kind === 'template' ? setTemplates : setSavedSchedules)((items) => items.filter((entry) => entry.id !== item.id))
     } catch (error) { throw new Error(error instanceof Error ? error.message : 'Unable to delete this item.') }
   }, [requireAccount, session])
@@ -1050,10 +1074,11 @@ function App() {
               <div className="mb-5 flex items-start justify-between gap-4"><div><h2 className="text-2xl font-extrabold text-[#3f3c3b]">{landingModal === 'shells' ? 'Choose your dispenser' : landingModal === 'schedule' ? 'Create a schedule' : landingModal === 'scheduleTime' ? 'Set your schedule hours' : landingModal === 'template' ? 'Create a template' : landingModal === 'chooseTemplate' ? 'Choose a template' : landingModal === 'itinerary' ? 'Plan a trip' : landingModal === 'profile' ? 'My profile' : landingModal === 'settings' ? 'Settings' : 'Add a one-time event'}</h2><p className="mt-1 text-sm font-semibold text-[#74655b]">{landingModal === 'shells' ? 'Pick the machine that sends your schedule blocks into the workspace.' : landingModal === 'schedule' ? 'Choose a starting point for your next plan.' : landingModal === 'scheduleTime' ? 'Choose the start and end of each day. Schedules longer than 16 hours scroll vertically.' : landingModal === 'template' ? 'Build a reusable plan and name it when you save.' : landingModal === 'chooseTemplate' ? 'Choose a saved template to use as your new schedule.' : landingModal === 'itinerary' ? 'Set the days and rhythm for your trip.' : landingModal === 'profile' ? '' : landingModal === 'settings' ? 'Adjust your planner preferences.' : 'Send one dated event straight to your calendar.'}</p></div><button className="rounded-lg px-2 text-xl text-[#766358] hover:bg-[#f7dfcf]" onClick={() => setLandingModal(null)} aria-label="Close">×</button></div>
               {landingModal === 'shells' ? <div className="grid gap-4 sm:grid-cols-2">
                 <button type="button" className={`overflow-hidden rounded-2xl border-2 bg-white p-3 text-center transition hover:-translate-y-0.5 ${dispenserType === 'conveyor' ? 'border-[#ff9b78] shadow-[0_5px_0_#e87860]' : 'border-[#edd8c7]'}`} onClick={() => { setDispenserType('conveyor'); setLandingModal(null) }}><img className="mx-auto h-36 w-full object-contain" src={conveyorShellImage} alt="Overhead conveyor shell" /><strong className="mt-2 block text-[#4a3e38]">Overhead conveyor</strong></button>
+                <button type="button" className={`overflow-hidden rounded-2xl border-2 bg-white p-3 text-center transition hover:-translate-y-0.5 ${dispenserType === 'conveyor-belt' ? 'border-[#ffb31b] shadow-[0_5px_0_#d58b00]' : 'border-[#edd8c7]'}`} onClick={() => { setDispenserType('conveyor-belt'); setLandingModal(null) }}><img className="mx-auto h-36 w-full object-contain" src={conveyorBeltShellImage} alt="Conveyor belt shell" /><strong className="mt-2 block text-[#4a3e38]">Conveyor belt</strong></button>
                 {alienUnlocked ? <button type="button" className={`overflow-hidden rounded-2xl border-2 bg-white p-3 text-center transition hover:-translate-y-0.5 ${dispenserType === 'alien' ? 'border-[#9cdb6c] shadow-[0_5px_0_#76ae51]' : 'border-[#edd8c7]'}`} onClick={() => { setDispenserType('alien'); setLandingModal(null) }}><img className="mx-auto h-36 w-full object-contain" src={alienShipImage} alt="Alien saucer shell" /><strong className="mt-2 block text-[#4a3e38]">Alien saucer</strong></button> : null}
               </div> : null}
               {landingModal === 'template' ? <div className="grid gap-3 sm:grid-cols-2"><button type="button" className="rounded-2xl border-2 border-[#9271d9] bg-[#f3edff] p-5 text-left shadow-[0_5px_0_#7658bb] transition hover:-translate-y-0.5" onClick={handleStartBlankTemplate}><strong className="block text-lg text-[#4a3e38]">Start from nothing</strong><span className="mt-2 block text-sm font-semibold text-[#6f5b86]">Open a blank weekly canvas, then save it as a reusable template.</span></button><button type="button" className="rounded-2xl border-2 border-[#decdf4] bg-white/70 p-5 text-left transition hover:-translate-y-0.5" onClick={() => { setLandingModal(null); setActiveScreen('library') }}><strong className="block text-lg text-[#4a3e38]">Use a saved schedule</strong><span className="mt-2 block text-sm font-semibold text-[#6f5b86]">Choose a schedule in your library and turn it into a template.</span></button></div> : null}
-              {landingModal === 'settings' ? <div className="grid gap-2"><label className="flex items-center justify-between rounded-xl bg-white/70 p-3 text-sm font-bold text-[#5b514b]">Show time on scheduled blocks<input type="checkbox" className="h-4 w-4 accent-[#ff8767]" checked={settings.showTimeOnBlock} onChange={(event) => updateSettings({ showTimeOnBlock: event.target.checked })} /></label><label className="flex items-center justify-between rounded-xl bg-white/70 p-3 text-sm font-bold text-[#5b514b]">Allow overlapping blocks<input type="checkbox" className="h-4 w-4 accent-[#ff8767]" checked={settings.allowOverlap} onChange={(event) => updateSettings({ allowOverlap: event.target.checked })} /></label><label className="rounded-xl bg-white/70 p-3 text-sm font-bold text-[#5b514b]">Default shell<select className="mt-2 w-full rounded-lg border border-[#edd8c7] bg-white p-2" value={dispenserType} onChange={(event) => setDispenserType(event.target.value as DispenserType)}><option value="conveyor">Overhead conveyor</option>{alienUnlocked ? <option value="alien">Alien saucer</option> : null}</select></label></div> : null}
+              {landingModal === 'settings' ? <div className="grid gap-2"><label className="flex items-center justify-between rounded-xl bg-white/70 p-3 text-sm font-bold text-[#5b514b]">Show time on scheduled blocks<input type="checkbox" className="h-4 w-4 accent-[#ff8767]" checked={settings.showTimeOnBlock} onChange={(event) => updateSettings({ showTimeOnBlock: event.target.checked })} /></label><label className="flex items-center justify-between rounded-xl bg-white/70 p-3 text-sm font-bold text-[#5b514b]">Allow overlapping blocks<input type="checkbox" className="h-4 w-4 accent-[#ff8767]" checked={settings.allowOverlap} onChange={(event) => updateSettings({ allowOverlap: event.target.checked })} /></label><label className="rounded-xl bg-white/70 p-3 text-sm font-bold text-[#5b514b]">Default shell<select className="mt-2 w-full rounded-lg border border-[#edd8c7] bg-white p-2" value={dispenserType} onChange={(event) => setDispenserType(event.target.value as DispenserType)}><option value="conveyor">Overhead conveyor</option><option value="conveyor-belt">Conveyor belt</option>{alienUnlocked ? <option value="alien">Alien saucer</option> : null}</select></label></div> : null}
               {landingModal === 'profile' ? <form className="grid gap-3" onSubmit={(event) => { event.preventDefault(); window.localStorage.setItem('tamie-profile', JSON.stringify(profile)); setLandingModal(null) }}><div className="flex items-center gap-3">{profile.avatarUrl ? <img className="h-14 w-14 rounded-full object-cover" src={profile.avatarUrl} alt="Profile" /> : <span className="grid h-14 w-14 place-items-center rounded-full bg-[#dff3df] text-xl font-black text-[#35834b]">{profile.displayName.slice(0, 1).toUpperCase()}</span>}</div><label className="text-sm font-bold text-[#5b514b]">Display name<input className="mt-1 w-full rounded-lg border border-[#edd8c7] bg-white px-3 py-2" value={profile.displayName} onChange={(event) => setProfile((current) => ({ ...current, displayName: event.target.value }))} /></label><label className="text-sm font-bold text-[#5b514b]">Email<input type="email" disabled className="mt-1 w-full cursor-not-allowed rounded-lg border border-[#edd8c7] bg-[#f5eee8] px-3 py-2 text-[#74655b]" value={profile.email} /></label><label className="text-sm font-bold text-[#5b514b]">A little about you<textarea className="mt-1 min-h-20 w-full rounded-lg border border-[#edd8c7] bg-white px-3 py-2" value={profile.bio} onChange={(event) => setProfile((current) => ({ ...current, bio: event.target.value }))} /></label><button className="rounded-xl bg-[#4fc36d] px-4 py-3 font-extrabold text-white shadow-[0_5px_0_#339d50]">Save profile</button></form> : null}
               {landingModal === 'schedule' ? <div className="grid gap-3 sm:grid-cols-3">
                 <button className="rounded-2xl border-2 border-[#ff9b78] bg-[#fff0e4] p-4 text-left shadow-[0_5px_0_#e87860] transition hover:-translate-y-0.5" onClick={() => { setScheduleError(''); setLandingModal('scheduleTime') }}><strong className="block text-[#4a3e38]">Start empty</strong><span className="mt-1 block text-xs font-semibold text-[#7c695e]">Build a fresh weekly rhythm.</span></button>
@@ -1094,9 +1119,9 @@ function App() {
   }
 
   return (
-    <main className="h-screen w-screen overflow-auto bg-[#fcfaf6] text-slate-700 lg:overflow-hidden">
-      <div className="flex min-h-full flex-col gap-4 p-3 lg:relative lg:block lg:h-full lg:p-0">
-        <div className="min-h-[680px] lg:absolute lg:left-0 lg:top-0 lg:z-20 lg:h-[78%] lg:min-h-0 lg:w-[68.5%]">
+    <main className="planner-workspace h-[100svh] w-screen overflow-auto bg-[#fcfaf6] text-slate-700 lg:overflow-hidden">
+      <div className="planner-canvas flex min-h-full flex-col gap-4 p-3 lg:relative lg:block lg:h-full lg:p-0">
+        <div className="planner-schedule-panel min-h-[680px] lg:absolute lg:left-0 lg:top-0 lg:z-20 lg:h-[78%] lg:min-h-0 lg:w-[68.5%]">
           <WeeklySchedule
             events={scheduledEvents}
             config={plannerConfig}
@@ -1165,8 +1190,8 @@ function App() {
           />
         </div>
         <div
-          className={`pointer-events-none min-h-[420px] lg:absolute lg:bottom-0 lg:left-0 lg:h-[68%] lg:min-h-0 lg:w-full ${
-            isDraggingPhysicsBlock ? 'lg:z-40' : 'lg:z-10'
+          className={`planner-factory-panel pointer-events-none min-h-[420px] lg:absolute lg:bottom-0 lg:left-0 lg:h-[68%] lg:min-h-0 lg:w-full ${
+            isDraggingPhysicsBlock ? 'planner-factory-panel--dragging lg:z-40' : 'lg:z-10'
           }`}
         >
           <FactoryArea
@@ -1183,6 +1208,12 @@ function App() {
           />
         </div>
       </div>
+
+      <section className="mobile-orientation-gate" role="status" aria-live="polite">
+        <div className="mobile-orientation-gate__phone" aria-hidden="true" />
+        <h1>Rotate your device</h1>
+        <p>Tamie’s planner is currently available in landscape on phones. Turn your phone sideways to use the full planner and factory.</p>
+      </section>
 
       <div
         ref={trashRef}

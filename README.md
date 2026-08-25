@@ -59,7 +59,7 @@ Turn a routine you love into a template, then start future schedules with a usef
 
 ### Shells
 
-Shells are Tamie’s collectible block dispensers: visual styles that send new activity blocks into the workspace. They do not change how you plan; they make the experience feel more personal. The overhead conveyor is available by default, with more playful options to discover.
+Shells are Tamie’s collectible block dispensers: visual styles that send new activity blocks into the workspace. They do not change how you plan; they make the experience feel more personal. Both the Overhead conveyor and Conveyor belt are available by default, with more playful options to discover.
 
 ## Made for the real planning process
 
@@ -121,7 +121,7 @@ VITE_OUTLOOK_REDIRECT_URI=
 VITE_OUTLOOK_CALENDAR_SCOPE=
 ```
 
-To enable saved schedules and profiles, run [`supabase/migrations/20260721_auth_and_storage.sql`](supabase/migrations/20260721_auth_and_storage.sql) in your Supabase SQL Editor. See the [Supabase setup notes](supabase/README.md) for the Google authentication configuration.
+To enable saved schedules and profiles, run every SQL file in [`supabase/migrations`](supabase/migrations) in filename order in your Supabase SQL Editor. See the [Supabase setup notes](supabase/README.md) for the Google authentication configuration.
 
 > Never put a Supabase service-role key in a Vite environment file. The app only needs the publishable key in the browser.
 

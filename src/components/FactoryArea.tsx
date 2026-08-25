@@ -2,6 +2,7 @@ import { RefObject } from 'react'
 import { MatterWorldControls } from '../hooks/useMatterWorld'
 import { DispenserType, PhysicsTask, PlannerViewConfig, ScheduleSnap, TaskDraft } from '../types/planner'
 import { ConveyorDispenser } from './ConveyorDispenser'
+import { ConveyorBeltDispenser } from './ConveyorBeltDispenser'
 import { AlienDispenser } from './AlienDispenser'
 import { ConveyorSprite } from './ConveyorSprite'
 import { MachineSprite } from './MachineSprite'
@@ -50,6 +51,12 @@ export function FactoryArea({
           ) : dispenserType === 'conveyor' ? (
             <ConveyorDispenser
               rect={physics.layout.machine}
+              isActive={machineActive}
+              draft={manufacturingDraft}
+            />
+          ) : dispenserType === 'conveyor-belt' ? (
+            <ConveyorBeltDispenser
+              rect={physics.layout.conveyor}
               isActive={machineActive}
               draft={manufacturingDraft}
             />

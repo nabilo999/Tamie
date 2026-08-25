@@ -12,13 +12,58 @@ type ScheduleLibraryPageProps = {
   schedules: SavedSchedule[]
   templates: SavedSchedule[]
   onHome: () => void
-  onOpen: (item: SavedSchedule) => void
+  onOpen: (item: SavedSchedule) => string | void
   onRename: (item: SavedSchedule, kind: DocumentKind, name: string) => Promise<void>
   onDelete: (item: SavedSchedule, kind: DocumentKind) => Promise<void>
   onShare: (item: SavedSchedule, kind: DocumentKind) => Promise<void>
 }
 
+// The card and section components stay at module scope on purpose. Declaring them
+// inside ScheduleLibraryPage gives them a new function identity on every render,
+// which makes React remount the cards instead of reconciling them. The app rerenders
+// continuously while the physics world runs, so remounted buttons were detached
+// between pointerdown and pointerup and their click handlers never fired.
+type CardActions = {
+  onOpen: (item: SavedSchedule) => string | void
+  onShare: (item: SavedSchedule, kind: DocumentKind) => Promise<void>
+  onError: (message: string) => void
+  onPendingAction: (action: NonNullable<PendingAction>) => void
+}
+
 const kindLabel = (kind: DocumentKind) => (kind === 'template' ? 'Template' : 'Schedule')
+
+function DocumentCard({ item, kind, actions }: { item: SavedSchedule; kind: DocumentKind; actions: CardActions }) {
+  return (
+    <article className="rounded-[20px] border border-[#f0d8c5] bg-[#fffaf0] p-5 shadow-[0_8px_22px_rgba(101,65,43,0.11)]">
+      <p className={`text-xs font-extrabold uppercase tracking-wide ${kind === 'template' ? 'text-[#7658bb]' : 'text-[#a66b55]'}`}>
+        {kind === 'template' ? 'Reusable template' : item.config.mode === 'itinerary' ? 'Itinerary' : 'Weekly plan'}
+      </p>
+      <h2 className="mt-1 text-xl font-extrabold text-[#3f3c3b]">{item.name}</h2>
+      <p className="mt-1 text-sm font-semibold text-[#75645a]">{item.events.length} blocks · Saved {new Date(item.savedAt).toLocaleDateString()}</p>
+      <div className="mt-5 flex flex-wrap gap-2">
+        <button type="button" data-testid={`library-open-${item.id}`} className="rounded-lg bg-[#ff8a70] px-3 py-2 text-sm font-extrabold text-white" onClick={() => {
+          const reason = actions.onOpen(item)
+          if (reason) actions.onError(reason)
+        }}>Open</button>
+        <button type="button" data-testid={`library-share-${item.id}`} className="rounded-lg bg-[#e8f0ff] px-3 py-2 text-sm font-extrabold text-[#3d6eae]" onClick={() => void actions.onShare(item, kind)}>Share</button>
+        <button type="button" data-testid={`library-rename-${item.id}`} className="rounded-lg bg-[#f8dfd0] px-3 py-2 text-sm font-extrabold text-[#5b514b]" onClick={() => { actions.onError(''); actions.onPendingAction({ type: 'rename', item, kind }) }}>Rename</button>
+        <button type="button" data-testid={`library-delete-${item.id}`} className="rounded-lg px-2 py-2 text-sm font-bold text-[#a34c43]" onClick={() => { actions.onError(''); actions.onPendingAction({ type: 'delete', item, kind }) }}>Delete</button>
+      </div>
+    </article>
+  )
+}
+
+function DocumentSection({ title, kind, items, actions }: { title: string; kind: DocumentKind; items: SavedSchedule[]; actions: CardActions }) {
+  return (
+    <section>
+      <div className={`flex items-center justify-between border-b-2 pb-3 ${kind === 'template' ? 'border-[#d9c5ef]' : 'border-[#ebc9b3]'}`}>
+        <h1 className={`text-xl font-extrabold ${kind === 'template' ? 'text-[#644b83]' : 'text-[#3f3c3b]'}`}>{title}</h1>
+        <span className="text-sm font-bold text-[#a66b55]">{items.length}</span>
+      </div>
+      {items.length ? <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{items.map((item) => <DocumentCard key={item.id} item={item} kind={kind} actions={actions} />)}</div> : <div className="mt-4 rounded-[20px] border border-dashed border-[#e6c8b3] bg-[#fffaf0]/70 p-8 text-center font-semibold text-[#766358]">No {kind === 'template' ? 'templates' : 'saved schedules'} yet.</div>}
+    </section>
+  )
+}
 
 export function ScheduleLibraryPage({
   schedules,
@@ -72,31 +117,12 @@ export function ScheduleLibraryPage({
     }
   }
 
-  const DocumentCard = ({ item, kind }: { item: SavedSchedule; kind: DocumentKind }) => (
-    <article className="rounded-[20px] border border-[#f0d8c5] bg-[#fffaf0] p-5 shadow-[0_8px_22px_rgba(101,65,43,0.11)]">
-      <p className={`text-xs font-extrabold uppercase tracking-wide ${kind === 'template' ? 'text-[#7658bb]' : 'text-[#a66b55]'}`}>
-        {kind === 'template' ? 'Reusable template' : item.config.mode === 'itinerary' ? 'Itinerary' : 'Weekly plan'}
-      </p>
-      <h2 className="mt-1 text-xl font-extrabold text-[#3f3c3b]">{item.name}</h2>
-      <p className="mt-1 text-sm font-semibold text-[#75645a]">{item.events.length} blocks · Saved {new Date(item.savedAt).toLocaleDateString()}</p>
-      <div className="mt-5 flex flex-wrap gap-2">
-        <button type="button" data-testid={`library-open-${item.id}`} className="rounded-lg bg-[#ff8a70] px-3 py-2 text-sm font-extrabold text-white" onClick={() => onOpen(item)}>Open</button>
-        <button type="button" data-testid={`library-share-${item.id}`} className="rounded-lg bg-[#e8f0ff] px-3 py-2 text-sm font-extrabold text-[#3d6eae]" onClick={() => void onShare(item, kind)}>Share</button>
-        <button type="button" data-testid={`library-rename-${item.id}`} className="rounded-lg bg-[#f8dfd0] px-3 py-2 text-sm font-extrabold text-[#5b514b]" onClick={() => { setError(''); setPendingAction({ type: 'rename', item, kind }) }}>Rename</button>
-        <button type="button" data-testid={`library-delete-${item.id}`} className="rounded-lg px-2 py-2 text-sm font-bold text-[#a34c43]" onClick={() => { setError(''); setPendingAction({ type: 'delete', item, kind }) }}>Delete</button>
-      </div>
-    </article>
-  )
-
-  const DocumentSection = ({ title, kind, items }: { title: string; kind: DocumentKind; items: SavedSchedule[] }) => (
-    <section>
-      <div className={`flex items-center justify-between border-b-2 pb-3 ${kind === 'template' ? 'border-[#d9c5ef]' : 'border-[#ebc9b3]'}`}>
-        <h1 className={`text-xl font-extrabold ${kind === 'template' ? 'text-[#644b83]' : 'text-[#3f3c3b]'}`}>{title}</h1>
-        <span className="text-sm font-bold text-[#a66b55]">{items.length}</span>
-      </div>
-      {items.length ? <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{items.map((item) => <DocumentCard key={item.id} item={item} kind={kind} />)}</div> : <div className="mt-4 rounded-[20px] border border-dashed border-[#e6c8b3] bg-[#fffaf0]/70 p-8 text-center font-semibold text-[#766358]">No {kind === 'template' ? 'templates' : 'saved schedules'} yet.</div>}
-    </section>
-  )
+  const cardActions: CardActions = {
+    onOpen,
+    onShare,
+    onError: setError,
+    onPendingAction: setPendingAction,
+  }
 
   return (
     <main className="min-h-screen bg-[#fff0e4] p-5 text-[#3f3c3b]" data-testid="schedule-library-page">
@@ -105,8 +131,9 @@ export function ScheduleLibraryPage({
         <button type="button" className="rounded-xl bg-white px-4 py-2 font-bold shadow-sm" onClick={onHome}>Home</button>
       </header>
       <div className="mx-auto mt-8 grid max-w-5xl gap-8">
-        <DocumentSection title="Schedules" kind="schedule" items={schedules} />
-        <DocumentSection title="Templates" kind="template" items={templates} />
+        {error && !pendingAction ? <p className="rounded-lg bg-[#ffe2d7] px-3 py-2 text-sm font-bold text-[#9a4a39]" role="alert">{error}</p> : null}
+        <DocumentSection title="Schedules" kind="schedule" items={schedules} actions={cardActions} />
+        <DocumentSection title="Templates" kind="template" items={templates} actions={cardActions} />
       </div>
 
       {pendingAction ? <div className="fixed inset-0 z-[200] grid place-items-center bg-[#3f3028]/40 p-4" role="dialog" aria-modal="true" aria-labelledby="library-dialog-title">

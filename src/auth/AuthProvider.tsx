@@ -35,6 +35,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void restore()
   }, [])
 
+  useEffect(() => {
+    if (!session?.expires_at) return
+    const refreshInMs = Math.max(1_000, session.expires_at * 1000 - Date.now() - 60_000)
+    const timer = window.setTimeout(() => {
+      void supabase.refreshSession(session)
+        .then(async (next) => setSession({ ...next, user: await supabase.getUser(next) }))
+        .catch(() => { setSession(null); setMode('welcome'); setError('Your session expired. Please sign in again.') })
+    }, refreshInMs)
+    return () => window.clearTimeout(timer)
+  }, [session])
+
   const continueAsGuest = useCallback(() => { setError(''); setMode('guest') }, [])
   const signInWithGoogle = useCallback((staySignedIn: boolean) => {
     setError('')

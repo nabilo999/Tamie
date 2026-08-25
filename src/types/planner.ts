@@ -88,7 +88,7 @@ export type FactoryLayout = {
   conveyor: FactoryRect
 }
 
-export type DispenserType = 'cannon' | 'conveyor' | 'alien'
+export type DispenserType = 'cannon' | 'conveyor' | 'conveyor-belt' | 'alien'
 
 export type ViewportRect = {
   left: number
