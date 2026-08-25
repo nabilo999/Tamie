@@ -18,9 +18,10 @@ import { ScheduleLibraryPage } from './components/ScheduleLibraryPage'
 import { WeeklySchedule } from './components/WeeklySchedule'
 import { AuthWelcome, SignInDialog, useAuth } from './auth/AuthProvider'
 import { useMatterWorld } from './hooks/useMatterWorld'
-import { PlannerDocumentRow, ProfileRow, supabase } from './lib/supabase'
+import { PlanDayRow, PlanItemRow, PlanRow, ProfileRow, supabase, UserPreferenceRow, UserShellRow } from './lib/supabase'
 import {
   DAYS,
+  formatDurationLabel,
   formatHour,
   HOUR_COUNT,
   PlannerSettings,
@@ -74,14 +75,66 @@ const createWeeklyConfig = (startHour: number, endHour: number): PlannerViewConf
 
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 
-const toSavedSchedule = (document: PlannerDocumentRow): SavedSchedule | null => {
-  const config = document.planner_config
-  if (!isRecord(config) || (config.mode !== 'weekly' && config.mode !== 'itinerary') || !Array.isArray(config.dayLabels) || !config.dayLabels.length || !config.dayLabels.every((label) => typeof label === 'string') || !Number.isInteger(config.startHour) || !Number.isInteger(config.endHour) || config.startHour < 0 || config.endHour > 24 || config.endHour <= config.startHour || typeof config.title !== 'string' || !Array.isArray(document.events)) return null
-  const events = document.events
+const planMetadataTitle = (metadata: Record<string, unknown>, fallback: string) =>
+  typeof metadata.plannerTitle === 'string' ? metadata.plannerTitle : fallback
+
+const toSavedSchedule = (plan: PlanRow, days: PlanDayRow[], items: PlanItemRow[]): SavedSchedule | null => {
+  if (plan.deleted_at || plan.archived_at || !['weekly', 'itinerary', 'template'].includes(plan.kind)) return null
+  const sortedDays = [...days].sort((first, second) => first.sort_order - second.sort_order || first.day_index - second.day_index)
+  const dayLabels = sortedDays.map((day) => day.label)
+  if (!dayLabels.length || plan.start_hour < 0 || plan.end_hour > 24 || plan.end_hour <= plan.start_hour) return null
+
+  const config: PlannerViewConfig = {
+    mode: plan.kind === 'itinerary' ? 'itinerary' : 'weekly',
+    dayLabels,
+    startHour: plan.start_hour,
+    endHour: plan.end_hour,
+    title: planMetadataTitle(plan.metadata, plan.kind === 'itinerary' ? 'Trip Itinerary' : 'Weekly Schedule'),
+  }
   const totalMinutes = (config.endHour - config.startHour) * 60
-  if (!events.every((event) => isRecord(event) && typeof event.id === 'string' && typeof event.activityName === 'string' && typeof event.color === 'string' && typeof event.durationLabel === 'string' && Number.isFinite(event.durationMinutes) && event.durationMinutes > 0 && event.durationMinutes <= totalMinutes && Number.isInteger(event.dayIndex) && event.dayIndex >= 0 && event.dayIndex < config.dayLabels.length && Number.isInteger(event.hourIndex) && Number.isFinite(event.startMinute) && event.startMinute >= config.startHour * 60 && event.startMinute + event.durationMinutes <= config.endHour * 60)) return null
-  return { id: document.id, name: document.name, savedAt: document.updated_at, config: config as PlannerViewConfig, events: events as ScheduledEvent[] }
+  const events = items
+    .filter((item) => !item.deleted_at)
+    .sort((first, second) => first.day_index - second.day_index || first.start_minute - second.start_minute || first.sort_order - second.sort_order)
+    .map((item): ScheduledEvent => ({
+      id: item.client_key ?? item.id,
+      activityName: item.activity_name,
+      color: item.color,
+      durationMinutes: item.duration_minutes,
+      durationLabel: formatDurationLabel(item.duration_minutes),
+      dayIndex: item.day_index,
+      hourIndex: Math.floor((item.start_minute - config.startHour * 60) / 60),
+      startMinute: item.start_minute,
+    }))
+
+  if (!events.every((event) => event.durationMinutes > 0 && event.durationMinutes <= totalMinutes && event.dayIndex >= 0 && event.dayIndex < dayLabels.length && event.startMinute >= config.startHour * 60 && event.startMinute + event.durationMinutes <= config.endHour * 60)) return null
+  return { id: plan.id, name: plan.title, savedAt: plan.updated_at, config, events }
 }
+
+const planKindForSnapshot = (isTemplate: boolean, config: PlannerViewConfig): PlanRow['kind'] => {
+  if (isTemplate) return 'template'
+  return config.mode === 'itinerary' ? 'itinerary' : 'weekly'
+}
+
+const buildPlanDaysPayload = (planId: string, config: PlannerViewConfig) =>
+  config.dayLabels.map((label, dayIndex) => ({
+    plan_id: planId,
+    day_index: dayIndex,
+    label,
+    sort_order: dayIndex,
+  }))
+
+const buildPlanItemsPayload = (planId: string, events: ScheduledEvent[]) =>
+  events.map((event, sortOrder) => ({
+    plan_id: planId,
+    client_key: event.id,
+    activity_name: event.activityName,
+    color: event.color,
+    day_index: event.dayIndex,
+    start_minute: event.startMinute,
+    duration_minutes: event.durationMinutes,
+    sort_order: sortOrder,
+    position: { hourIndex: event.hourIndex },
+  }))
 
 const communityDesigns = [
   { title: 'The calm morning', creator: 'Maya Chen', description: 'A gentle routine for starting slow and staying focused.', colors: ['#f6ba72', '#d98f7f', '#f9e2c0'], likes: 268, events: [{ activityName: 'Morning routine', color: '#f6ba72', durationMinutes: 60, durationLabel: '1h', dayIndex: 0, hourIndex: 0, startMinute: 480 }, { activityName: 'Breakfast', color: '#d98f7f', durationMinutes: 30, durationLabel: '30m', dayIndex: 0, hourIndex: 1, startMinute: 570 }] },
@@ -512,20 +565,54 @@ function App() {
           }, 'id')
           currentProfile = created[0]
         }
-        const documents = await supabase.select<PlannerDocumentRow>('planner_documents', session.access_token, 'select=*&order=updated_at.desc')
-        const unlocks = await supabase.select<{ unlock_key: string }>('user_unlocks', session.access_token, 'select=unlock_key')
+        const preferenceRows = await supabase.select<UserPreferenceRow>('user_preferences', session.access_token, `user_id=eq.${session.user.id}`)
+        let currentPreferences = preferenceRows[0]
+        if (!currentPreferences) {
+          const createdPreferences = await supabase.upsert<UserPreferenceRow>('user_preferences', session.access_token, {
+            user_id: session.user.id,
+            show_time_on_block: settings.showTimeOnBlock,
+            allow_overlap: settings.allowOverlap,
+            default_start_hour: weeklyConfig.startHour,
+            default_end_hour: weeklyConfig.endHour,
+            default_snap_interval_minutes: 15,
+            default_plan_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+            notification_settings: {},
+          }, 'user_id')
+          currentPreferences = createdPreferences[0]
+        }
+        await supabase.upsert<UserShellRow>('user_shells', session.access_token, [
+          { user_id: session.user.id, shell_key: 'conveyor', source: 'system' },
+          { user_id: session.user.id, shell_key: 'conveyor-belt', source: 'system' },
+        ], 'user_id,shell_key')
+        const unlocks = await supabase.select<UserShellRow>('user_shells', session.access_token, `select=shell_key&user_id=eq.${session.user.id}`)
+        const plans = await supabase.select<PlanRow>('plans', session.access_token, `select=*&owner_id=eq.${session.user.id}&deleted_at=is.null&archived_at=is.null&order=updated_at.desc`)
+        const planIds = plans.map((plan) => plan.id)
+        const planFilter = planIds.length ? `plan_id=in.(${planIds.join(',')})` : 'plan_id=in.()'
+        const [days, items] = planIds.length
+          ? await Promise.all([
+              supabase.select<PlanDayRow>('plan_days', session.access_token, `select=*&${planFilter}&order=sort_order.asc`),
+              supabase.select<PlanItemRow>('plan_items', session.access_token, `select=*&${planFilter}&deleted_at=is.null&order=sort_order.asc`),
+            ])
+          : [[], []]
         if (!active) return
         if (currentProfile) {
           const preferences = currentProfile.preferences as { settings?: PlannerSettings; dispenserType?: DispenserType; avatarUrl?: string }
-          setProfile({ displayName: currentProfile.display_name, email: session.user.email ?? '', bio: currentProfile.bio, avatarUrl: preferences.avatarUrl ?? session.user.user_metadata?.avatar_url ?? session.user.user_metadata?.picture ?? '' })
-          if (preferences.settings) setSettings(preferences.settings)
+          setProfile({ displayName: currentProfile.display_name, email: session.user.email ?? '', bio: currentProfile.bio, avatarUrl: currentProfile.avatar_url ?? preferences.avatarUrl ?? session.user.user_metadata?.avatar_url ?? session.user.user_metadata?.picture ?? '' })
+          setSettings({
+            showTimeOnBlock: currentPreferences?.show_time_on_block ?? preferences.settings?.showTimeOnBlock ?? false,
+            allowOverlap: currentPreferences?.allow_overlap ?? preferences.settings?.allowOverlap ?? false,
+          })
           setDispenserType(currentProfile.selected_shell === 'cannon' ? 'conveyor' : currentProfile.selected_shell)
         }
-        const validDocuments = documents.map(toSavedSchedule)
-        if (validDocuments.some((document) => !document)) setAuthNotice('One or more saved documents are invalid and cannot be opened.')
-        setSavedSchedules(documents.flatMap((document, index) => document.kind === 'schedule' && validDocuments[index] ? [validDocuments[index]] : []))
-        setTemplates(documents.flatMap((document, index) => document.kind === 'template' && validDocuments[index] ? [validDocuments[index]] : []))
-        setAlienUnlocked(unlocks.some((unlock) => unlock.unlock_key === 'alien-saucer'))
+        const savedPlans = plans.map((plan) => toSavedSchedule(
+          plan,
+          days.filter((day) => day.plan_id === plan.id),
+          items.filter((item) => item.plan_id === plan.id),
+        ))
+        if (savedPlans.some((plan) => !plan)) setAuthNotice('One or more saved plans are invalid and cannot be opened.')
+        setSavedSchedules(plans.flatMap((plan, index) => plan.kind !== 'template' && savedPlans[index] ? [savedPlans[index]] : []))
+        setTemplates(plans.flatMap((plan, index) => plan.kind === 'template' && savedPlans[index] ? [savedPlans[index]] : []))
+        setAlienUnlocked(unlocks.some((unlock) => unlock.shell_key === 'alien'))
       } catch (error) {
         if (active) setAuthNotice(error instanceof Error ? error.message : 'Unable to load your saved Tamie data.')
       } finally { if (active) { setIsCloudLoading(false); setHasHydratedCloud(true) } }
@@ -543,12 +630,24 @@ function App() {
         id: session.user.id,
         display_name: profile.displayName,
         bio: profile.bio,
-        preferences: { settings, dispenserType, avatarUrl: profile.avatarUrl },
+        avatar_url: profile.avatarUrl,
+        preferences: {},
         selected_shell: dispenserType,
-      }, 'id').catch((error) => setAuthNotice(error instanceof Error ? error.message : 'Unable to save your preferences.'))
+      }, 'id')
+        .then(() => supabase.upsert<UserPreferenceRow>('user_preferences', session.access_token, {
+          user_id: session.user.id,
+          show_time_on_block: settings.showTimeOnBlock,
+          allow_overlap: settings.allowOverlap,
+          default_start_hour: plannerConfig.startHour,
+          default_end_hour: plannerConfig.endHour,
+          default_snap_interval_minutes: 15,
+          default_plan_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+          notification_settings: {},
+        }, 'user_id'))
+        .catch((error) => setAuthNotice(error instanceof Error ? error.message : 'Unable to save your preferences.'))
     }, 450)
     return () => window.clearTimeout(timer)
-  }, [dispenserType, hasHydratedCloud, profile.avatarUrl, profile.bio, profile.displayName, session, settings])
+  }, [dispenserType, hasHydratedCloud, plannerConfig.endHour, plannerConfig.startHour, profile.avatarUrl, profile.bio, profile.displayName, session, settings])
 
   useEffect(() => {
     if (!session) return
@@ -907,18 +1006,30 @@ function App() {
       events: structuredClone(scheduledEvents),
     }
     try {
-      const saved = await supabase.upsert<PlannerDocumentRow>('planner_documents', session!.access_token, {
-        id: snapshot.id, user_id: session!.user.id, kind: isTemplate ? 'template' : 'schedule', name: snapshot.name,
-        planner_config: snapshot.config, events: snapshot.events,
+      const saved = await supabase.upsert<PlanRow>('plans', session!.access_token, {
+        id: snapshot.id,
+        owner_id: session!.user.id,
+        kind: planKindForSnapshot(isTemplate, snapshot.config),
+        visibility: 'private',
+        title: snapshot.name,
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+        start_hour: snapshot.config.startHour,
+        end_hour: snapshot.config.endHour,
+        snap_interval_minutes: 15,
+        allow_overlap: settings.allowOverlap,
+        show_time_on_block: settings.showTimeOnBlock,
+        metadata: { plannerTitle: snapshot.config.title },
       }, 'id')
-      const document = saved[0]
-      const cloudSnapshot = { ...snapshot, id: document.id, savedAt: document.updated_at }
+      const plan = saved[0]
+      await supabase.upsert<PlanDayRow>('plan_days', session!.access_token, buildPlanDaysPayload(plan.id, snapshot.config), 'plan_id,day_index')
+      await supabase.upsert<PlanItemRow>('plan_items', session!.access_token, buildPlanItemsPayload(plan.id, snapshot.events), 'plan_id,client_key')
+      const cloudSnapshot = { ...snapshot, id: plan.id, savedAt: plan.updated_at }
       if (isTemplate) { setTemplates((current) => [cloudSnapshot, ...current]); setIsTemplateDraft(false) }
       else setSavedSchedules((current) => [cloudSnapshot, ...current])
       setIsDirty(false)
       setSaveNameDialog(null)
     } catch (error) { setAuthNotice(error instanceof Error ? error.message : 'Unable to save your schedule.') }
-  }, [plannerConfig, saveNameDialog, scheduledEvents, session])
+  }, [plannerConfig, saveNameDialog, scheduledEvents, session, settings.allowOverlap, settings.showTimeOnBlock])
 
   const handleOpenSaved = useCallback((saved: SavedSchedule) => {
     if (!saved.config || !saved.events || !Array.isArray(saved.config.dayLabels)) return 'This saved document is incomplete and cannot be opened.'
@@ -947,16 +1058,16 @@ function App() {
     const name = rawName.trim()
     if (!name) throw new Error('Give this item a name.')
     try {
-      const updated = await supabase.update<PlannerDocumentRow>('planner_documents', session!.access_token, `id=eq.${item.id}`, { name })
+      const updated = await supabase.update<PlanRow>('plans', session!.access_token, `id=eq.${item.id}`, { title: name })
       if (updated.length !== 1) throw new Error('This item was not changed. Refresh the library and sign in again if needed.')
-      ;(kind === 'template' ? setTemplates : setSavedSchedules)((items) => items.map((entry) => entry.id === item.id ? { ...entry, name: updated[0].name, savedAt: updated[0].updated_at } : entry))
+      ;(kind === 'template' ? setTemplates : setSavedSchedules)((items) => items.map((entry) => entry.id === item.id ? { ...entry, name: updated[0].title, savedAt: updated[0].updated_at } : entry))
     } catch (error) { throw new Error(error instanceof Error ? error.message : 'Unable to rename this item.') }
   }, [requireAccount, session])
 
   const handleDeleteDocument = useCallback(async (item: SavedSchedule, kind: 'schedule' | 'template') => {
     if (!requireAccount()) return
     try {
-      const deleted = await supabase.remove<PlannerDocumentRow>('planner_documents', session!.access_token, `id=eq.${item.id}`)
+      const deleted = await supabase.remove<PlanRow>('plans', session!.access_token, `id=eq.${item.id}`)
       if (deleted.length !== 1) throw new Error('This item was not deleted. Refresh the library and sign in again if needed.')
       ;(kind === 'template' ? setTemplates : setSavedSchedules)((items) => items.filter((entry) => entry.id !== item.id))
     } catch (error) { throw new Error(error instanceof Error ? error.message : 'Unable to delete this item.') }
@@ -998,14 +1109,28 @@ function App() {
     if (!requireAccount('Sign in to save community designs as templates.')) return
     try {
       const events = getCommunityEvents(design)
-      const created = await supabase.upsert<PlannerDocumentRow>('planner_documents', session!.access_token, {
-        user_id: session!.user.id, kind: 'template', name: `${design.title} template`, planner_config: weeklyConfig, events,
-      })
-      const document = created[0]
-      setTemplates((current) => [{ id: document.id, name: document.name, savedAt: document.updated_at, config: weeklyConfig, events }, ...current])
+      const planId = crypto.randomUUID()
+      const created = await supabase.upsert<PlanRow>('plans', session!.access_token, {
+        id: planId,
+        owner_id: session!.user.id,
+        kind: 'template',
+        visibility: 'private',
+        title: `${design.title} template`,
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+        start_hour: weeklyConfig.startHour,
+        end_hour: weeklyConfig.endHour,
+        snap_interval_minutes: 15,
+        allow_overlap: settings.allowOverlap,
+        show_time_on_block: settings.showTimeOnBlock,
+        metadata: { plannerTitle: weeklyConfig.title, sourceCommunityDesign: design.title },
+      }, 'id')
+      const plan = created[0]
+      await supabase.upsert<PlanDayRow>('plan_days', session!.access_token, buildPlanDaysPayload(plan.id, weeklyConfig), 'plan_id,day_index')
+      await supabase.upsert<PlanItemRow>('plan_items', session!.access_token, buildPlanItemsPayload(plan.id, events), 'plan_id,client_key')
+      setTemplates((current) => [{ id: plan.id, name: plan.title, savedAt: plan.updated_at, config: weeklyConfig, events }, ...current])
       setSavedCommunityTemplates((current) => [...current, design.title])
     } catch (error) { setAuthNotice(error instanceof Error ? error.message : 'Unable to save this community template.') }
-  }, [getCommunityEvents, requireAccount, savedCommunityTemplates, session])
+  }, [getCommunityEvents, requireAccount, savedCommunityTemplates, session, settings.allowOverlap, settings.showTimeOnBlock])
 
   const handleOneTimeEvent = useCallback(async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -1061,7 +1186,7 @@ function App() {
           onAlienUnlock={() => {
             if (!requireAccount('Sign in to collect shells and keep them on your profile.')) return false
             setAlienUnlocked(true)
-            void supabase.upsert('user_unlocks', session!.access_token, { user_id: session!.user.id, unlock_key: 'alien-saucer' }, 'user_id,unlock_key')
+            void supabase.upsert('user_shells', session!.access_token, { user_id: session!.user.id, shell_key: 'alien', source: 'landing_unlock' }, 'user_id,shell_key')
               .catch((error) => { setAlienUnlocked(false); setAuthNotice(error instanceof Error ? error.message : 'Unable to save this unlock.') })
             return true
           }}
