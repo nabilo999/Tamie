@@ -1,15 +1,6 @@
-type SessionUser = {
-  id: string
-  email?: string
-  user_metadata?: { full_name?: string; name?: string; avatar_url?: string; picture?: string }
-}
+import { createClient, type Session } from '@supabase/supabase-js'
 
-export type SupabaseSession = {
-  access_token: string
-  refresh_token: string
-  expires_at?: number
-  user: SessionUser
-}
+export type SupabaseSession = Session
 
 export type ProfileRow = {
   id: string
@@ -30,6 +21,7 @@ export type UserPreferenceRow = {
   default_end_hour: number
   default_snap_interval_minutes: number
   default_plan_timezone: string
+  liked_designs?: string[]
   notification_settings: Record<string, unknown>
 }
 
@@ -102,116 +94,80 @@ export type PlanItemRow = {
   deleted_at: string | null
 }
 
+const url = import.meta.env.VITE_SUPABASE_URL ?? ''
+const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? ''
+export const isSupabaseConfigured = Boolean(url && key)
 const storageKey = 'tamie-supabase-session'
-const sessionStorageKey = 'tamie-supabase-session-temporary'
+const temporaryKey = 'tamie-supabase-session-temporary'
 const persistenceKey = 'tamie-supabase-persistent-login'
-const url = import.meta.env.VITE_SUPABASE_URL
-const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
 
-export const isSupabaseConfigured = Boolean(url && publishableKey)
-
-const readPayload = async (response: Response) => {
-  if (response.status === 204) return null
-  const text = await response.text()
-  if (!text) return null
-  try { return JSON.parse(text) } catch { return { message: text } }
+export function setPersistence(persistent: boolean) {
+  sessionStorage.setItem(persistenceKey, String(persistent))
 }
 
-const request = async <T>(path: string, init: RequestInit = {}, accessToken?: string, retried = false): Promise<T> => {
-  if (!url || !publishableKey) throw new Error('Supabase is not configured yet.')
+// Keep existing sessions and honor the user's choice on subsequent token refreshes.
+const storage = {
+  getItem(key: string) {
+    if (key !== storageKey) return sessionStorage.getItem(key) ?? localStorage.getItem(key)
+    return sessionStorage.getItem(temporaryKey) ?? localStorage.getItem(key)
+  },
+  setItem(key: string, value: string) {
+    if (sessionStorage.getItem(persistenceKey) === 'false') {
+      sessionStorage.setItem(key === storageKey ? temporaryKey : key, value)
+      localStorage.removeItem(key)
+    } else {
+      localStorage.setItem(key, value)
+      sessionStorage.removeItem(key === storageKey ? temporaryKey : key)
+    }
+  },
+  removeItem(key: string) {
+    sessionStorage.removeItem(key === storageKey ? temporaryKey : key)
+    localStorage.removeItem(key)
+  },
+}
 
-  const response = await fetch(`${url}${path}`, {
+export const client = isSupabaseConfigured ? createClient(url, key, {
+  auth: { storage, storageKey, detectSessionInUrl: !location.pathname.startsWith('/auth/') },
+}) : null
+
+export function getClient() {
+  if (!client) throw new Error('Account saving is not configured yet.')
+  return client
+}
+
+async function request<T>(path: string, userId: string, init: RequestInit = {}): Promise<T> {
+  const { data, error } = await getClient().auth.getSession()
+  if (error) throw error
+  if (!data.session || data.session.user.id !== userId) throw new Error('Please sign in again.')
+  const response = await fetch(`${url}/rest/v1/${path}`, {
     ...init,
     headers: {
-      apikey: publishableKey,
-      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      apikey: key,
+      Authorization: `Bearer ${data.session.access_token}`,
       ...(init.body ? { 'Content-Type': 'application/json' } : {}),
-      ...(init.headers ?? {}),
+      ...init.headers,
     },
   })
-  const payload = await readPayload(response)
-  // A page can stay open longer than a Supabase access token. Refresh and retry the
-  // original request once so a valid saved schedule does not become uneditable.
-  if (response.status === 401 && accessToken && !retried && !path.startsWith('/auth/v1/token')) {
-    const stored = supabase.getStoredSession()
-    if (stored?.refresh_token) {
-      const refreshed = await supabase.refreshSession(stored)
-      return request<T>(path, init, refreshed.access_token, true)
-    }
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null)
+    throw new Error(payload?.message ?? `Account request failed (${response.status}).`)
   }
-  if (!response.ok) throw new Error(payload?.msg ?? payload?.message ?? 'Supabase request failed.')
-  return payload as T
+  return response.json()
 }
-
-const saveSession = (session: SupabaseSession | null) => {
-  const persistent = window.sessionStorage.getItem(persistenceKey) !== 'false'
-  window.localStorage.removeItem(storageKey)
-  window.sessionStorage.removeItem(sessionStorageKey)
-  if (session) (persistent ? window.localStorage : window.sessionStorage).setItem(persistent ? storageKey : sessionStorageKey, JSON.stringify(session))
-}
-
-const sessionFromPayload = (payload: Record<string, unknown>): SupabaseSession => ({
-  access_token: String(payload.access_token),
-  refresh_token: String(payload.refresh_token),
-  expires_at: typeof payload.expires_at === 'number' ? payload.expires_at : undefined,
-  user: payload.user as SessionUser,
-})
 
 export const supabase = {
-  setSessionPersistence: (persistent: boolean) => window.sessionStorage.setItem(persistenceKey, String(persistent)),
-  getStoredSession: () => {
-    const raw = window.localStorage.getItem(storageKey) ?? window.sessionStorage.getItem(sessionStorageKey)
-    if (!raw) return null
-    try { return JSON.parse(raw) as SupabaseSession } catch { saveSession(null); return null }
-  },
-  consumeCallbackSession: () => {
-    const hash = new URLSearchParams(window.location.hash.slice(1))
-    if (!hash.get('access_token') || !hash.get('refresh_token')) return null
-    const session = sessionFromPayload({
-      access_token: hash.get('access_token'),
-      refresh_token: hash.get('refresh_token'),
-      expires_at: Number(hash.get('expires_at') ?? 0) || undefined,
-      user: JSON.parse(hash.get('user') ?? '{}'),
-    })
-    saveSession(session)
-    window.history.replaceState({}, document.title, window.location.pathname + window.location.search)
-    return session
-  },
-  refreshSession: async (session: SupabaseSession) => {
-    const payload = await request<Record<string, unknown>>('/auth/v1/token?grant_type=refresh_token', {
-      method: 'POST', body: JSON.stringify({ refresh_token: session.refresh_token }),
-    })
-    const next = sessionFromPayload(payload)
-    saveSession(next)
-    return next
-  },
-  getUser: (session: SupabaseSession) => request<SessionUser>('/auth/v1/user', {}, session.access_token),
-  sendMagicLink: (email: string) => request('/auth/v1/otp', {
-    method: 'POST', body: JSON.stringify({ email, create_user: true, options: { email_redirect_to: window.location.origin } }),
-  }),
-  signInWithGoogle: () => {
-    if (!url || !publishableKey) throw new Error('Supabase is not configured yet.')
-    window.location.assign(`${url}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(window.location.origin)}`)
-  },
-  signOut: async (session: SupabaseSession | null) => {
-    try { if (session) await request('/auth/v1/logout', { method: 'POST' }, session.access_token) } finally { saveSession(null) }
-  },
-  select: <T>(table: string, accessToken: string, query = '') =>
-    request<T[]>(`/rest/v1/${table}?${query}`, { headers: { Accept: 'application/json' } }, accessToken),
-  insert: <T>(table: string, accessToken: string, body: unknown) =>
-    request<T[]>(`/rest/v1/${table}`, {
-      method: 'POST', body: JSON.stringify(body), headers: { Prefer: 'return=representation' },
-    }, accessToken),
-  upsert: <T>(table: string, accessToken: string, body: unknown, onConflict?: string) =>
-    request<T[]>(`/rest/v1/${table}${onConflict ? `?on_conflict=${onConflict}` : ''}`, {
+  select: <T>(table: string, userId: string, query: string) =>
+    request<T[]>(`${table}?${query}`, userId),
+  upsert: <T>(table: string, userId: string, body: unknown, conflict: string) =>
+    request<T[]>(`${table}?on_conflict=${conflict}`, userId, {
       method: 'POST', body: JSON.stringify(body), headers: { Prefer: 'resolution=merge-duplicates,return=representation' },
-    }, accessToken),
-  update: <T>(table: string, accessToken: string, filter: string, body: unknown) =>
-    request<T[]>(`/rest/v1/${table}?${filter}`, {
+    }),
+  update: <T>(table: string, userId: string, filter: string, body: unknown) =>
+    request<T[]>(`${table}?${filter}`, userId, {
       method: 'PATCH', body: JSON.stringify(body), headers: { Prefer: 'return=representation' },
-    }, accessToken),
-  remove: <T>(table: string, accessToken: string, filter: string) =>
-    request<T[]>(`/rest/v1/${table}?${filter}`, {
-      method: 'DELETE', headers: { Prefer: 'return=representation' },
-    }, accessToken),
+    }),
+  remove: <T>(table: string, userId: string, filter: string) =>
+    request<T[]>(`${table}?${filter}`, userId, { method: 'DELETE', headers: { Prefer: 'return=representation' } }),
+  rpc: <T>(name: string, userId: string, body: unknown) =>
+    request<T>(`rpc/${name}`, userId, { method: 'POST', body: JSON.stringify(body) }),
 }

@@ -1,4 +1,4 @@
-import { DAYS, OneTimeCalendarEvent, ScheduledEvent } from '../types/planner'
+import { PlannerViewConfig, OneTimeCalendarEvent, ScheduledEvent } from '../types/planner'
 
 export type CalendarProvider = 'google' | 'outlook'
 
@@ -202,7 +202,7 @@ const loadScript = (src: string, id: string) =>
       script.dataset.loaded = 'true'
       resolve()
     }
-    script.onerror = () => reject(new Error('Could not load calendar sign-in.'))
+    script.onerror = () => { script.remove(); reject(new Error('Could not load calendar sign-in.')) }
     document.head.appendChild(script)
   })
 
@@ -638,21 +638,14 @@ const outlookDays = [
   'sunday',
 ]
 
-const graphTimeZone = (timeZone: string) => {
-  const map: Record<string, string> = {
-    'Africa/Lagos': 'W. Central Africa Standard Time',
-    UTC: 'UTC',
-  }
-
-  return map[timeZone] ?? 'UTC'
-}
-
 export const addEventsToCalendar = async (
   provider: CalendarProvider,
   accessToken: string,
   events: ScheduledEvent[],
+  config: PlannerViewConfig,
 ) => {
-  const weekStart = nextMonday()
+  const weekly = config.mode === 'weekly'
+  const weekStart = weekly ? nextMonday() : new Date(`${config.startDate}T12:00:00`)
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 
   if (provider === 'google') {
@@ -669,7 +662,7 @@ export const addEventsToCalendar = async (
           },
           body: JSON.stringify({
             summary: event.activityName,
-            description: `Created in Tamie. Scheduled on ${DAYS[event.dayIndex]}.`,
+            description: `Created in Tamie. Scheduled on ${config.dayLabels[event.dayIndex]}.`,
             start: {
               dateTime: startDate.toISOString(),
               timeZone,
@@ -678,7 +671,7 @@ export const addEventsToCalendar = async (
               dateTime: endDate.toISOString(),
               timeZone,
             },
-            recurrence: ['RRULE:FREQ=WEEKLY'],
+            recurrence: weekly ? ['RRULE:FREQ=WEEKLY'] : undefined,
           }),
         }).then(async (response) => {
           if (!response.ok) {
@@ -690,7 +683,6 @@ export const addEventsToCalendar = async (
     return
   }
 
-  const outlookTimeZone = graphTimeZone(timeZone)
 
   assertOutlookGraphToken(accessToken)
   await verifyOutlookUserAccess(accessToken)
@@ -711,17 +703,17 @@ export const addEventsToCalendar = async (
           subject: event.activityName,
           body: {
             contentType: 'text',
-            content: `Created in Tamie. Scheduled on ${DAYS[event.dayIndex]}.`,
+            content: `Created in Tamie. Scheduled on ${config.dayLabels[event.dayIndex]}.`,
           },
           start: {
             dateTime: toLocalDateTime(startDate),
-            timeZone: outlookTimeZone,
+            timeZone,
           },
           end: {
             dateTime: toLocalDateTime(endDate),
-            timeZone: outlookTimeZone,
+            timeZone,
           },
-          recurrence: {
+          recurrence: weekly ? {
             pattern: {
               type: 'weekly',
               interval: 1,
@@ -731,7 +723,7 @@ export const addEventsToCalendar = async (
               type: 'noEnd',
               startDate: toLocalDateTime(startDate).slice(0, 10),
             },
-          },
+          } : undefined,
         }),
       }).then(async (response) => {
         if (!response.ok) {
@@ -768,7 +760,6 @@ export const addOneTimeEventToCalendar = async (
     return
   }
 
-  const outlookTimeZone = graphTimeZone(timeZone)
   assertOutlookGraphToken(accessToken)
   await verifyOutlookUserAccess(accessToken)
   await verifyOutlookCalendarAccess(accessToken)
@@ -778,8 +769,8 @@ export const addOneTimeEventToCalendar = async (
     body: JSON.stringify({
       subject: event.title,
       body: { contentType: 'text', content: 'Created in Tamie.' },
-      start: { dateTime: toLocalDateTime(event.start), timeZone: outlookTimeZone },
-      end: { dateTime: toLocalDateTime(event.end), timeZone: outlookTimeZone },
+      start: { dateTime: toLocalDateTime(event.start), timeZone },
+      end: { dateTime: toLocalDateTime(event.end), timeZone },
     }),
   })
   if (!response.ok) throw new Error(await apiErrorMessage(response, 'Could not add an event to Outlook Calendar.'))

@@ -64,7 +64,7 @@ Shells are Tamie’s collectible block dispensers: visual styles that send new a
 ## Made for the real planning process
 
 - **Drag, drop, and snap:** Arrange activities directly on the planner with 15-minute scheduling precision.
-- **Flexible blocks:** Use durations from 10 minutes to 14 hours and colour-code activities in a way that makes sense to you.
+- **Flexible blocks:** Use durations from 10 minutes up to the length of your planning day and colour-code activities in a way that makes sense to you.
 - **A tactile workspace:** New blocks enter a physics-based factory area before you place them on your schedule.
 - **Conflict control:** Keep events separate or allow overlaps when your plan needs them.
 - **Save and revisit:** Signed-in users can save schedules, templates, profile preferences, and unlocked Shells.
@@ -78,7 +78,9 @@ Shells are Tamie’s collectible block dispensers: visual styles that send new a
 | Front end | React 19, TypeScript, Vite |
 | Styling | Tailwind CSS |
 | Interactive workspace | Matter.js |
-| Data and authentication | Supabase with Google sign-in |
+| Data and authentication | Supabase email and password |
 | Calendar integrations | Google Calendar API and Microsoft Graph (Outlook) |
 | PDF export | html2canvas and jsPDF |
 
+
+See [Supabase setup](supabase/README.md) for the account configuration and database migration.

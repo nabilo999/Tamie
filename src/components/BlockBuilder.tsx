@@ -33,7 +33,7 @@ export function BlockBuilder({ isManufacturing, onCreateBlock, maxDurationMinute
       return
     }
 
-    if (!isValidDuration(durationMinutes) || (maxDurationMinutes !== undefined && durationMinutes > maxDurationMinutes)) {
+    if (!isValidDuration(durationMinutes, maxDurationMinutes)) {
       setError(`Use a duration from 10m to ${maxDurationMinutes ? formatDurationLabel(maxDurationMinutes) : '14h'}.`)
       return
     }

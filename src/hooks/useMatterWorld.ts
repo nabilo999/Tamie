@@ -135,6 +135,10 @@ export const useMatterWorld = (
   const [blocks, setBlocks] = useState<PhysicsTask[]>([])
 
   useEffect(() => {
+    if (!isFactoryVisible) return
+    const bodies = bodiesRef.current
+    const metadata = metadataRef.current
+    const draggingIds = draggingIdsRef.current
     const engine = Matter.Engine.create()
     engine.gravity.y = 1
     engine.gravity.scale = 0.00115
@@ -152,11 +156,11 @@ export const useMatterWorld = (
       engineRef.current = null
       runnerRef.current = null
       staticBodiesRef.current = []
-      bodiesRef.current.clear()
-      metadataRef.current.clear()
-      draggingIdsRef.current.clear()
+      bodies.clear()
+      metadata.clear()
+      draggingIds.clear()
     }
-  }, [])
+  }, [isFactoryVisible])
 
   useEffect(() => {
     if (!isFactoryVisible) {
@@ -287,9 +291,10 @@ export const useMatterWorld = (
         Matter.Body.setAngularVelocity(body, 0)
       }
     })
-  }, [dispenserType, layout])
+  }, [dispenserType, factoryRef, isFactoryVisible, layout])
 
   useEffect(() => {
+    if (!isFactoryVisible) return
     let frameId = 0
 
     const syncBlocks = () => {
@@ -318,7 +323,7 @@ export const useMatterWorld = (
     frameId = window.requestAnimationFrame(syncBlocks)
 
     return () => window.cancelAnimationFrame(frameId)
-  }, [])
+  }, [isFactoryVisible])
 
   const getClientPointInFactory = useCallback(
     (clientX: number, clientY: number) => {
@@ -414,7 +419,7 @@ export const useMatterWorld = (
     Matter.Composite.add(engine.world, body)
 
     return id
-  }, [dispenserType])
+  }, [dispenserType, factoryRef])
 
   const spawnBlockAtClientPoint = useCallback(
     (draft: TaskDraft & { id?: string }, clientX: number, clientY: number) => {

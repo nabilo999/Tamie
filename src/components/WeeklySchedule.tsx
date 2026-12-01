@@ -20,9 +20,7 @@ import {
   PHYSICS_TASK_WIDTH,
   ScheduledEvent,
   ScheduleSnap,
-  SCHEDULE_SNAP_SLOT_COUNT,
   START_HOUR,
-  TOTAL_SCHEDULE_MINUTES,
   ViewportRect,
   snapScheduleStartOffset,
 } from '../types/planner'

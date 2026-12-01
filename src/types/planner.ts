@@ -53,6 +53,8 @@ export type PlannerSettings = {
 export type PlannerMode = 'weekly' | 'itinerary'
 
 export type PlannerViewConfig = {
+  startDate?: string
+  endDate?: string
   mode: PlannerMode
   dayLabels: string[]
   startHour: number
@@ -63,6 +65,8 @@ export type PlannerViewConfig = {
 export type SavedSchedule = {
   id: string
   name: string
+  settings?: PlannerSettings
+  sourceCommunityDesign?: string
   savedAt: string
   config: PlannerViewConfig
   events: ScheduledEvent[]
@@ -177,8 +181,8 @@ export const parseDurationInput = (rawValue: string) => {
   return null
 }
 
-export const isValidDuration = (minutes: number | null): minutes is number =>
+export const isValidDuration = (minutes: number | null, maximum = MAX_DURATION_MINUTES): minutes is number =>
   minutes !== null &&
   Number.isFinite(minutes) &&
   minutes >= MIN_DURATION_MINUTES &&
-  minutes <= MAX_DURATION_MINUTES
+  minutes <= maximum
