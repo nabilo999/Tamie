@@ -6,7 +6,15 @@ Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in the frontend envi
 
 For a project using the launch schema, apply [the transactional save migration](migrations/20261130_save_plan_snapshot.sql) in SQL Editor. It adds the authenticated save function and a preference field for liked designs. Existing plans are read from the same tables.
 
-For a fresh project, apply [the launch schema](migrations/20260825_overhaul_core_schema.sql) first, then the transactional save migration. For an older launch database missing API grants, apply [the grants hotfix](migrations/20260825_fix_launch_schema_grants.sql) before the save migration. The July migrations belong to the earlier MVP schema.
+For a fresh project, apply [the launch schema](migrations/20260825_overhaul_core_schema.sql) first, then the transactional save migration. For an older launch database missing API grants, apply [the grants hotfix](archive/20260825_fix_launch_schema_grants.sql) before the save migration. The July migrations belong to the earlier MVP schema.
+
+## GitHub and Vercel
+
+The production Vercel project is `lightning-ram/tamie`. Its Git source is `nabilo999/Tamie`, branch `main`. In the replacement Supabase project's GitHub integration, select that repository and branch with the repository root as the working directory. The active SQL files are in `supabase/migrations`. Historical MVP and repair scripts are in `supabase/archive`.
+
+Use either the Supabase GitHub production deployment or the SQL Editor to bootstrap. Supabase records migration versions when its deployment applies them. If you first ran the SQL manually, check the remote migration history before enabling automatic production migrations.
+
+For the Supabase Vercel integration, select the existing Tamie Vercel project. Map the two browser values to `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. Keep database passwords and privileged keys out of all `VITE_` variables. Test the new project on a Vercel preview before switching the production environment and redeploying. A fresh backend starts with an empty account and schedule library.
 
 ## Account sign-in
 

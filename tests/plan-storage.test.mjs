@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { PGlite } from '@electric-sql/pglite'
 import { citext } from '@electric-sql/pglite/contrib/citext'
@@ -15,8 +15,12 @@ test('authenticated saves, retries, editing, rollback and account isolation', as
         $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
       grant usage on schema auth to authenticated, anon;
     `)
-    for (const file of ['20260825_overhaul_core_schema.sql', '20261130_save_plan_snapshot.sql']) {
-      await db.exec(await readFile(new URL('../supabase/migrations/' + file, import.meta.url), 'utf8'))
+    const migrationDir = new URL('../supabase/migrations/', import.meta.url)
+    const migrations = (await readdir(migrationDir)).filter(name => name.endsWith('.sql')).sort()
+    const versions = migrations.map(name => name.split('_')[0])
+    assert.equal(new Set(versions).size, migrations.length, 'Each Supabase migration needs a unique version')
+    for (const file of migrations) {
+      await db.exec(await readFile(new URL(file, migrationDir), 'utf8'))
     }
     const owner = crypto.randomUUID()
     const other = crypto.randomUUID()

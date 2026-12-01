@@ -53,15 +53,9 @@ Analytics:
 
 - `app_events`: lightweight product events, such as `plan_created`, `plan_exported`, or `community_template_saved`.
 
-## How to run it after a full reset
+## Checking a fresh project
 
-1. Open your Supabase project.
-2. Reset the database from the Supabase dashboard.
-3. Go to SQL Editor.
-4. Follow the current migration order in [Supabase setup](README.md).
-5. Do not run the older `20260721_*` or `20260726_*` files on a reset. Those were the MVP schema.
-6. Confirm these tables exist: `profiles`, `plans`, `plan_days`, `plan_items`, `community_posts`, `billing_customers`, `billing_subscriptions`, and `billing_entitlements`.
-7. Confirm the fresh schema is empty and ready:
+Apply the [current migrations](README.md) to the fresh project, then check the initial plan and item counts:
 
 ```sql
 select kind, count(*) from public.plans group by kind order by kind;
