@@ -15,6 +15,8 @@ import { ALIEN_DISPENSER_RUN_DURATION_MS } from './components/AlienDispenser'
 import { CONVEYOR_RELEASE_PROGRESS } from './components/ConveyorDispenser'
 import { LandingPage } from './components/LandingPage'
 import { ScheduleLibraryPage } from './components/ScheduleLibraryPage'
+import { CommunitySchedulePreview } from './components/CommunitySchedulePreview'
+import { communityDesigns, type CommunityDesign } from './lib/communityDesigns'
 import { WeeklySchedule } from './components/WeeklySchedule'
 import { AuthWelcome, SignInDialog, useAuth } from './auth/AuthProvider'
 import { useMatterWorld } from './hooks/useMatterWorld'
@@ -71,15 +73,6 @@ const createWeeklyConfig = (startHour: number, endHour: number): PlannerViewConf
   startHour,
   endHour,
 })
-
-const communityDesigns = [
-  { title: 'The calm morning', creator: 'Maya Chen', description: 'A gentle routine for starting slow and staying focused.', colors: ['#f6ba72', '#d98f7f', '#f9e2c0'], likes: 268, events: [{ activityName: 'Morning routine', color: '#f6ba72', durationMinutes: 60, durationLabel: '1h', dayIndex: 0, hourIndex: 0, startMinute: 480 }, { activityName: 'Breakfast', color: '#d98f7f', durationMinutes: 30, durationLabel: '30m', dayIndex: 0, hourIndex: 1, startMinute: 570 }] },
-  { title: 'Deep work rhythm', creator: 'Noah Okafor', description: 'Two concentrated work blocks with breathing room built in.', colors: ['#6e9ed1', '#7e73c3', '#c3def0'], likes: 421, events: [{ activityName: 'Deep work', color: '#6e9ed1', durationMinutes: 120, durationLabel: '2h', dayIndex: 1, hourIndex: 1, startMinute: 540 }, { activityName: 'Walk', color: '#7e73c3', durationMinutes: 30, durationLabel: '30m', dayIndex: 1, hourIndex: 4, startMinute: 690 }] },
-  { title: 'Balanced week', creator: 'Lena Park', description: 'Movement, meals, friends, and a little room to reset.', colors: ['#78bd8b', '#e99b7b', '#f5d369'], likes: 347, events: [{ activityName: 'Gym', color: '#78bd8b', durationMinutes: 60, durationLabel: '1h', dayIndex: 2, hourIndex: 1, startMinute: 540 }, { activityName: 'Friends', color: '#e99b7b', durationMinutes: 90, durationLabel: '1h 30m', dayIndex: 5, hourIndex: 10, startMinute: 1080 }] },
-  { title: 'Exam season map', creator: 'Samira Ali', description: 'A realistic study plan that protects rest and momentum.', colors: ['#a47bc7', '#668fc8', '#e2b7d3'], likes: 189, events: [{ activityName: 'Study', color: '#a47bc7', durationMinutes: 90, durationLabel: '1h 30m', dayIndex: 0, hourIndex: 2, startMinute: 600 }, { activityName: 'Homework', color: '#668fc8', durationMinutes: 60, durationLabel: '1h', dayIndex: 3, hourIndex: 3, startMinute: 660 }] },
-]
-
-type CommunityDesign = typeof communityDesigns[number]
 
 const PlannerIcon = ({ name }: { name: PlannerIconName }) => {
   const common = { width: 19, height: 19, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.9, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
@@ -1048,19 +1041,19 @@ function PlannerApp() {
 
   const handleLikeCommunityDesign = useCallback((design: CommunityDesign) => {
     if (!requireAccount('Sign in to keep your liked designs.')) return
-    const liked = likedCommunity.includes(design.title) ? likedCommunity.filter(title => title !== design.title) : [...likedCommunity, design.title]
+    const liked = likedCommunity.includes(design.key) ? likedCommunity.filter(title => title !== design.key) : [...likedCommunity, design.key]
     void saveAccountFields('user_preferences', { liked_designs: liked }).then(() => setLikedCommunity(liked)).catch(() => {})
   }, [likedCommunity, requireAccount, saveAccountFields])
 
   const handleSaveCommunityTemplate = useCallback(async (design: CommunityDesign) => {
-    if (savedCommunityTemplates.includes(design.title)) return
+    if (savedCommunityTemplates.includes(design.key)) return
     if (!requireAccount('Sign in to save community designs as templates.')) return
     if (!session || communityBusy.current.has(design.title)) return
     communityBusy.current.add(design.title)
     const id = communityRequests.current.get(design.title) ?? crypto.randomUUID()
     communityRequests.current.set(design.title, id)
     try {
-      const saved = await savePlan(session.user.id, id, id, null, `${design.title} template`, true, weeklyConfig, getCommunityEvents(design), settings, design.title)
+      const saved = await savePlan(session.user.id, id, id, null, `${design.title} template`, true, weeklyConfig, getCommunityEvents(design), settings, design.key)
       setTemplates(current => [saved, ...current.filter(item => item.id !== saved.id)])
       communityRequests.current.delete(design.title)
       setAuthNotice('Template saved to your library.')
@@ -1186,8 +1179,8 @@ function PlannerApp() {
   }
 
   if (activeScreen === 'community') {
-    const designs = [...communityDesigns].sort((first, second) => (second.likes + Number(likedCommunity.includes(second.title))) - (first.likes + Number(likedCommunity.includes(first.title))))
-    return <main className="min-h-screen bg-[#fff0e4] p-5 text-[#3f3c3b]"><header className="mx-auto flex max-w-6xl items-center justify-between gap-4"><div><p className="text-sm font-bold text-[#b04f84]">Tamie community</p><h1 className="text-3xl font-extrabold">Community designs</h1><p className="mt-1 text-sm font-semibold text-[#74655b]">Try a design, make it yours, then save it to your schedules.</p></div><button className="rounded-xl bg-white px-4 py-2 font-bold shadow-sm" onClick={requestHome}>Home</button></header><section className="mx-auto mt-8 grid max-w-6xl gap-5 sm:grid-cols-2 lg:grid-cols-3">{designs.map((design) => <article key={design.title} className="overflow-hidden rounded-[20px] border border-[#edd8c7] bg-white shadow-[0_8px_22px_rgba(101,65,43,0.11)]"><div className="flex h-28 gap-2 p-4" style={{ background: `linear-gradient(135deg, ${design.colors[0]}, ${design.colors[1]})` }}>{design.colors.map((color, index) => <span key={color} className="mt-auto block flex-1 rounded-md" style={{ height: `${38 + index * 13}px`, background: color }} />)}</div><div className="p-4"><h2 className="text-xl font-extrabold">{design.title}</h2><p className="mt-1 text-sm font-bold text-[#9a7868]">by {design.creator}</p><p className="mt-3 min-h-10 text-sm font-semibold text-[#74655b]">{design.description}</p><div className="mt-4 flex flex-wrap gap-2"><button type="button" className="rounded-lg bg-[#ff8a70] px-3 py-2 text-sm font-extrabold text-white" onClick={() => handleTryCommunityDesign(design)}>Try out</button><button type="button" className={`rounded-lg px-3 py-2 text-sm font-extrabold ${likedCommunity.includes(design.title) ? 'bg-[#f5ddf0] text-[#8b4775]' : 'bg-[#f7ece5] text-[#75574a]'}`} onClick={() => handleLikeCommunityDesign(design)}>{likedCommunity.includes(design.title) ? '♥' : '♡'} {design.likes + Number(likedCommunity.includes(design.title))}</button><button type="button" className={`grid h-9 w-9 place-items-center rounded-lg text-lg font-extrabold ${savedCommunityTemplates.includes(design.title) ? 'bg-[#f0e4ff] text-[#7658bb]' : 'bg-[#f7ece5] text-[#75574a]'}`} onClick={() => void handleSaveCommunityTemplate(design)} disabled={savedCommunityTemplates.includes(design.title)} aria-label={savedCommunityTemplates.includes(design.title) ? `${design.title} saved as a template` : `Save ${design.title} as a template`}>{savedCommunityTemplates.includes(design.title) ? '★' : '☆'}</button></div></div></article>)}</section>{notice}{isSignInOpen && <SignInDialog onClose={(signedIn) => { setIsSignInOpen(false); if (!signedIn) sessionStorage.removeItem('tamie-pending-guest-draft') }} />}</main>
+    const designs = [...communityDesigns].sort((first, second) => (second.likes + Number(likedCommunity.includes(second.key))) - (first.likes + Number(likedCommunity.includes(first.key))))
+    return <main className="min-h-screen bg-[#fff0e4] p-5 text-[#3f3c3b]"><header className="mx-auto flex max-w-6xl items-center justify-between gap-4"><div><p className="text-sm font-bold text-[#b04f84]">Tamie community</p><h1 className="text-3xl font-extrabold">Community designs</h1><p className="mt-1 text-sm font-semibold text-[#74655b]">Try a design, make it yours, then save it to your schedules.</p></div><button className="rounded-xl bg-white px-4 py-2 font-bold shadow-sm" onClick={requestHome}>Home</button></header><section className="mx-auto mt-8 grid max-w-6xl gap-5 sm:grid-cols-2 lg:grid-cols-3">{designs.map((design) => <article key={design.title} className="overflow-hidden rounded-[20px] border border-[#edd8c7] bg-white shadow-[0_8px_22px_rgba(101,65,43,0.11)]"><CommunitySchedulePreview design={design} /><div className="p-4"><h2 className="text-xl font-extrabold">{design.title}</h2><p className="mt-1 text-sm font-bold text-[#9a7868]">by {design.creator}</p><p className="mt-3 min-h-10 text-sm font-semibold text-[#74655b]">{design.description}</p><div className="mt-4 flex flex-wrap gap-2"><button type="button" className="rounded-lg bg-[#ff8a70] px-3 py-2 text-sm font-extrabold text-white" onClick={() => handleTryCommunityDesign(design)}>Try out</button><button type="button" className={`rounded-lg px-3 py-2 text-sm font-extrabold ${likedCommunity.includes(design.key) ? 'bg-[#f5ddf0] text-[#8b4775]' : 'bg-[#f7ece5] text-[#75574a]'}`} onClick={() => handleLikeCommunityDesign(design)}>{likedCommunity.includes(design.key) ? '♥' : '♡'} {design.likes + Number(likedCommunity.includes(design.key))}</button><button type="button" className={`grid h-9 w-9 place-items-center rounded-lg text-lg font-extrabold ${savedCommunityTemplates.includes(design.key) ? 'bg-[#f0e4ff] text-[#7658bb]' : 'bg-[#f7ece5] text-[#75574a]'}`} onClick={() => void handleSaveCommunityTemplate(design)} disabled={savedCommunityTemplates.includes(design.key)} aria-label={savedCommunityTemplates.includes(design.key) ? `${design.title} saved as a template` : `Save ${design.title} as a template`}>{savedCommunityTemplates.includes(design.key) ? '★' : '☆'}</button></div></div></article>)}</section>{notice}{isSignInOpen && <SignInDialog onClose={(signedIn) => { setIsSignInOpen(false); if (!signedIn) sessionStorage.removeItem('tamie-pending-guest-draft') }} />}</main>
   }
 
   if (activeScreen === 'library') {

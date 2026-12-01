@@ -2,6 +2,52 @@
 @tailwind components;
 @tailwind utilities;
 
+.community-preview {
+  height: 7rem;
+  padding: 7px 6% 0;
+  overflow: hidden;
+}
+
+.community-preview-sheet {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 4px 7px 5px 23px;
+  background: #fffdf7;
+  border: 1px solid #ddd7cb;
+  border-radius: 5px 5px 0 0;
+  box-shadow: 0 2px 6px #50453824;
+  filter: blur(.65px);
+}
+
+.community-preview-days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  text-align: center;
+  text-transform: uppercase;
+  font: 600 5px/9px Inter, sans-serif;
+  color: #514e59;
+}
+
+.community-preview-grid { position: relative; flex: 1; border-right: 1px solid #e7e5de; }
+.community-preview-day { position: absolute; inset-block: 0; border-left: 1px solid #e7e5de; }
+.community-preview-hour { position: absolute; width: 100%; border-top: 1px solid #e7e5de; }
+.community-preview-hour span {
+  position: absolute;
+  right: calc(100% + 3px);
+  transform: translateY(-50%);
+  white-space: nowrap;
+  font: 5px/1 Inter, sans-serif;
+}
+.community-preview-event {
+  position: absolute;
+  overflow: hidden;
+  padding-inline: 2px;
+  border-radius: 2px;
+  font: 600 3.5px/1.1 Inter, sans-serif;
+  color: #423e43;
+}
+
 :root {
   color: #35313f;
   background: #fff0e4;
