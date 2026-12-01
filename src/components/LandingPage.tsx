@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import alienShip from '../assets/alien_ship.png'
 import dontClickAlien from '../assets/dont_click_alien.png'
 import chain from '../assets/landing/chain.png'
@@ -11,7 +11,8 @@ import topPartArm from '../assets/landing/top_part_arm.png'
 type LandingPageProps = {
   onAction: (action: string) => void
   alienUnlocked: boolean
-  onAlienUnlock: () => boolean
+  onAlienUnlock: () => Promise<boolean>
+  onAlienReset: () => void
 }
 
 type ConveyorBlock = {
@@ -20,13 +21,7 @@ type ConveyorBlock = {
   swayDelay: string
 }
 
-type AlienConveyorItem = {
-  id: string
-  isAlien: true
-  swayDelay: string
-}
-
-type ConveyorItem = ConveyorBlock | AlienConveyorItem
+type ConveyorItem = ConveyorBlock & { hasSaucer: boolean }
 
 type ActionCard = {
   label: string
@@ -100,11 +95,9 @@ const shuffle = <T,>(items: T[]) => {
 }
 
 const createConveyorLanes = (alienUnlocked: boolean) => {
-  const items: ConveyorItem[] = shuffle(LANDING_CONVEYOR_BLOCKS).map((block, index) =>
-    !alienUnlocked && Math.random() < LANDING_ALIEN_UNLOCK_CHANCE
-      ? { id: `alien-unlock-${index}`, isAlien: true, swayDelay: block.swayDelay }
-      : block,
-  )
+  const items: ConveyorItem[] = shuffle(LANDING_CONVEYOR_BLOCKS).map(block => ({
+    ...block, hasSaucer: !alienUnlocked && Math.random() < LANDING_ALIEN_UNLOCK_CHANCE,
+  }))
 
   return items.reduce<ConveyorItem[][]>((lanes, block, index) => {
     const laneIndex = Math.floor(index / CONVEYOR_SLOTS)
@@ -190,15 +183,36 @@ const actionStyle = (action: ActionCard): CSSProperties =>
     '--landing-card-delay': action.delay,
   }) as CSSProperties
 
-export function LandingPage({ onAction, alienUnlocked, onAlienUnlock }: LandingPageProps) {
+export function LandingPage({ onAction, alienUnlocked, onAlienUnlock, onAlienReset }: LandingPageProps) {
   const [notice, setNotice] = useState('')
   const [alienUnlockNotice, setAlienUnlockNotice] = useState(false)
-  const [conveyorLanes, setConveyorLanes] = useState(() => createConveyorLanes(alienUnlocked))
+  const [conveyorLanes] = useState(() => createConveyorLanes(alienUnlocked))
+  const [summonedBlock, setSummonedBlock] = useState<string | null>(null)
+  const [naturalSaucers, setNaturalSaucers] = useState(true)
+  const conveyor = useRef<HTMLElement>(null)
 
-  const unlockAlien = () => {
-    if (!onAlienUnlock()) return
-    setConveyorLanes((lanes) => lanes.map((lane) => lane.filter((item) => !('isAlien' in item))))
+  const unlockAlien = async () => {
+    if (!await onAlienUnlock()) return
+    setSummonedBlock(null)
+    setNaturalSaucers(false)
     setAlienUnlockNotice(true)
+  }
+
+  const summonAlien = () => {
+    if (!conveyor.current) return
+    const bounds = conveyor.current.getBoundingClientRect()
+    const targetX = bounds.left + bounds.width * 0.65
+    let nearestDistance = Infinity
+    let nearestBlock: string | null = null
+    for (const arm of conveyor.current.querySelectorAll<HTMLElement>('[data-conveyor-block]')) {
+      const rect = arm.getBoundingClientRect()
+      const distance = Math.abs(rect.left + rect.width / 2 - targetX)
+      if (distance < nearestDistance) {
+        nearestDistance = distance
+        nearestBlock = arm.dataset.conveyorBlock ?? null
+      }
+    }
+    setSummonedBlock(nearestBlock)
   }
 
   const handleAction = (action: ActionCard) => {
@@ -207,7 +221,7 @@ export function LandingPage({ onAction, alienUnlocked, onAlienUnlock }: LandingP
 
   return (
     <main className="landing-page">
-      <section className="landing-conveyor" aria-label="Overhead conveyor">
+      <section ref={conveyor} className="landing-conveyor" aria-label="Overhead conveyor">
         <div className="landing-rail-wrap">
           <img className="landing-rail landing-rail--left" src={rail} alt="" />
           <img className="landing-rail landing-rail--right" src={rail} alt="" />
@@ -218,12 +232,12 @@ export function LandingPage({ onAction, alienUnlocked, onAlienUnlock }: LandingP
         >
           {[...conveyorLanes, ...conveyorLanes].map((lane, laneIndex) => (
             <div className="landing-conveyor-lane" key={laneIndex}>
-              {lane.map((block, blockIndex) => (
-                <div className="landing-conveyor-unit" key={`${laneIndex}-${'isAlien' in block ? block.id : block.label}-${blockIndex}`}>
+              {lane.map(block => (
+                <div className="landing-conveyor-unit" key={block.label} data-conveyor-block={block.label}>
                   <img className="landing-conveyor-top" src={topPartArm} alt="" />
                   <div className="landing-conveyor-sway" style={conveyorStyle(block)}>
                     <img className="landing-conveyor-chain" src={chain} alt="" />
-                    {'isAlien' in block ? (
+                    {block.label === summonedBlock || (naturalSaucers && !alienUnlocked && block.hasSaucer) ? (
                       <button className="landing-conveyor-alien" type="button" onClick={unlockAlien} aria-label="Mysterious alien saucer">
                         <img src={dontClickAlien} alt="Don't click me alien saucer" />
                       </button>
@@ -247,7 +261,9 @@ export function LandingPage({ onAction, alienUnlocked, onAlienUnlock }: LandingP
       <section className="landing-content" aria-labelledby="landing-title">
         <header className="landing-brand">
           <img className="landing-logo" src={tamieLogo} alt="Tamie robot mascot" />
-          <h1 id="landing-title">Tamie</h1>
+          <h1 id="landing-title" aria-label="Tamie">
+            T<button className="landing-title-letter" type="button" aria-label="Show the conveyor saucer" onClick={summonAlien}>a</button>m<button className="landing-title-letter" type="button" aria-label="Remove your alien shell" onClick={onAlienReset}>i</button>e
+          </h1>
           <p>rebuild your time, block by block.</p>
         </header>
 

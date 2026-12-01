@@ -552,16 +552,45 @@ function PlannerApp() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.user.id, loadAttempt])
 
+  const queueAccountWrite = useCallback((operation: () => Promise<void>) => {
+    const write = writeQueue.current.then(operation)
+    writeQueue.current = write.catch((error) => setAuthNotice(error instanceof Error ? error.message : 'Account changes could not be saved.'))
+    return write
+  }, [])
+
   const saveAccountFields = useCallback((table: 'profiles' | 'user_preferences', fields: Record<string, unknown>) => {
     if (!session || !hasHydratedCloud) return Promise.resolve()
     const idField = table === 'profiles' ? 'id' : 'user_id'
-    const write = writeQueue.current.then(async () => {
+    return queueAccountWrite(async () => {
       const rows = await supabase.update(table, session.user.id, `${idField}=eq.${session.user.id}`, fields)
       if (rows.length !== 1) throw new Error('Your account changes could not be saved.')
     })
-    writeQueue.current = write.catch((error) => setAuthNotice(error instanceof Error ? error.message : 'Account changes could not be saved.'))
-    return write
-  }, [session, hasHydratedCloud])
+  }, [session, hasHydratedCloud, queueAccountWrite])
+
+  const unlockAlienShell = async () => {
+    if (!requireAccount('Sign in to collect shells and keep them on your profile.') || !session) return false
+    const userId = session.user.id
+    try {
+      await queueAccountWrite(async () => {
+        await supabase.upsert('user_shells', userId, { user_id: userId, shell_key: 'alien', source: 'landing_unlock' }, 'user_id,shell_key')
+        setAlienUnlocked(true)
+      })
+      return true
+    } catch { return false }
+  }
+
+  const resetAlienShell = () => {
+    if (!session) return
+    const userId = session.user.id
+    setAlienUnlocked(false)
+    void queueAccountWrite(async () => {
+      // Unequip first so a failed removal still leaves an owned shell selected.
+      await supabase.update('profiles', userId, `id=eq.${userId}&selected_shell=eq.alien`, { selected_shell: 'conveyor' })
+      setDispenserType(current => current === 'alien' ? 'conveyor' : current)
+      await supabase.remove('user_shells', userId, `user_id=eq.${userId}&shell_key=eq.alien`)
+      setAlienUnlocked(false)
+    }).catch(() => setLoadAttempt(attempt => attempt + 1))
+  }
 
   const chooseShell = (shell: DispenserType) => {
     void saveAccountFields('profiles', { selected_shell: shell }).then(() => setDispenserType(shell)).catch(() => {})
@@ -1120,13 +1149,8 @@ function PlannerApp() {
         <LandingPage
           onAction={handleLandingAction}
           alienUnlocked={alienUnlocked}
-          onAlienUnlock={() => {
-            if (!requireAccount('Sign in to collect shells and keep them on your profile.')) return false
-            setAlienUnlocked(true)
-            void supabase.upsert('user_shells', session!.user.id, { user_id: session!.user.id, shell_key: 'alien', source: 'landing_unlock' }, 'user_id,shell_key')
-              .catch((error) => { setAlienUnlocked(false); setAuthNotice(error instanceof Error ? error.message : 'Unable to save this unlock.') })
-            return true
-          }}
+          onAlienUnlock={unlockAlienShell}
+          onAlienReset={resetAlienShell}
         />
         {isAuthenticated ? <button type="button" className="fixed bottom-4 right-4 z-[110] rounded-xl bg-white/90 px-3 py-2 text-sm font-extrabold text-[#5b514b] shadow-md" onClick={() => void writeQueue.current.then(signOut).catch(error => setAuthNotice(error.message))}>Sign out</button> : null}
         {isCloudLoading ? <div className="fixed left-1/2 top-4 z-[110] -translate-x-1/2 rounded-full bg-[#4fc36d] px-4 py-2 text-sm font-extrabold text-white shadow-md">Loading your saved Tamie…</div> : null}

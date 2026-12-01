@@ -165,7 +165,7 @@ input {
   /* Start slightly into the belt so the first paint is populated with hanging blocks. */
   animation-delay: -12s;
   scale: var(--landing-conveyor-scale);
-  transform-origin: center top;
+  transform-origin: left top;
   will-change: transform;
 }
 
@@ -372,6 +372,19 @@ input {
   color: #605b58;
   font-size: clamp(1.05rem, 1.7vw, 1.3rem);
   font-weight: 500;
+}
+
+.landing-title-letter {
+  all: unset;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: inherit;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.landing-title-letter:focus-visible {
+  outline: 1px dotted currentColor;
 }
 
 .landing-actions {
